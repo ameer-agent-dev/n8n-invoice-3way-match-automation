@@ -21,17 +21,15 @@ This n8n suite automates deterministic 3-way matching across Purchase Orders, Go
 
 ## How It Works
 
-```mermaid
-flowchart TD
-    A["Emailed Vendor PDF (IMAP) or Webhook / GRN Form"] --> B["Parse PDF via pdfplumber + Tesseract OCR"]
-    B --> C["Archive Original Document in MinIO"]
-    C --> D["Match Invoice Against PO and Cumulative Split-Shipment GRNs"]
-    D -->|"Exact Match (Within Tolerance)"| E["Approve Payment Batch Automatically"]
-    D -->|"Qty Mismatch or Missing GRN"| F["Route to Receiving Team"]
-    D -->|"Unit Price Variance"| G["Route to Procurement Team"]
-    D -->|"Missing PO"| H["Generate Gotenberg Dispute PDF and Email Vendor"]
-    F & G & H --> I["48-Hour SLA Watchdog Escalates to AP Controller"]
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/architecture-light.svg">
+    <img alt="Architecture Diagram" src="docs/architecture-light.svg" width="100%">
+  </picture>
+</p>
+
+*Source: [docs/architecture.mmd](docs/architecture.mmd)*
 
 - **Deterministic local PDF parsing:** Bundled `doc-parser` container extracts tables and line items via `pdfplumber` with automatic Tesseract OCR fallback for scanned PDFs at zero API cost.
 - **Split-shipment cumulative ledger:** Links partial packing slips (`PO-1001-A`, `PO-1001-B`) to the base PO in PostgreSQL so partial deliveries match cleanly without false quantity alerts.

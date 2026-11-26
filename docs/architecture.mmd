@@ -1,0 +1,11 @@
+flowchart TD
+    A["Emailed Vendor PDF IMAP or Webhook / GRN Form"] --> B["Parse PDF via pdfplumber and Tesseract OCR"]
+    B --> C["Archive Original Document in MinIO"]
+    C --> D["Match Invoice Against PO and Cumulative Split-Shipment GRNs"]
+    D -->|Exact Match Within Tolerance| E["Approve Payment Batch Automatically"]
+    D -->|Qty Mismatch or Missing GRN| F["Route to Receiving Team"]
+    D -->|Unit Price Variance| G["Route to Procurement Team"]
+    D -->|Missing PO| H["Generate Gotenberg Dispute PDF and Email Vendor"]
+    F --> I["48-Hour SLA Watchdog Escalates to AP Controller"]
+    G --> I
+    H --> I
