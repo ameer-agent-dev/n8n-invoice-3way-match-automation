@@ -1,4 +1,4 @@
-# Project 06 End-to-End Verification Report
+# n8n-invoice-3way-match-automation End-to-End Verification Report
 
 - **Project:** `n8n-06-split-shipment-3way-ap-matcher`
 - **PostgreSQL Schema:** `proj06_ap`
@@ -37,40 +37,11 @@
 
 | ID | Exception Code | Type | Owner Dept | Status | Vendor Email Sent | Dispute PDF (MinIO) |
 | :---: | :--- | :--- | :--- | :--- | :---: | :--- |
-| 1 | `EXC-PRICE_VARIANCE-PO12346-INV-2026-1002-320` | `PRICE_VARIANCE` | `procurement` | `resolved_approved` | `False` | — |
-| 2 | `EXC-QTY_VARIANCE-PO12347-INV-2026-1003-328` | `QTY_VARIANCE` | `receiving` | `resolved_hold` | `False` | — |
+| 1 | `EXC-PRICE_VARIANCE-PO12346-INV-2026-1002-320` | `PRICE_VARIANCE` | `procurement` | `resolved_approved` | `False` |: |
+| 2 | `EXC-QTY_VARIANCE-PO12347-INV-2026-1003-328` | `QTY_VARIANCE` | `receiving` | `resolved_hold` | `False` |: |
 | 3 | `EXC-MISSING_PO-PO99999-INV-2026-9999-333` | `MISSING_PO` | `vendor_ar` | `disputed_vendor` | `True` | `ap-docs/disputes/PO99999/dispute_EXC-MISSING_PO-PO99999-INV-2026-9999-333.pdf` |
-| 4 | `EXC-UNPARSEABLE_PDF-NOPO-NOINV-336` | `UNPARSEABLE_PDF` | `ap_manual_review` | `open` | `False` | — |
-| 5 | `EXC-ERR-337-339` | `UNPARSEABLE_PDF_REVIEW` | `ap_manual_review` | `open` | `False` | — |
+| 4 | `EXC-UNPARSEABLE_PDF-NOPO-NOINV-336` | `UNPARSEABLE_PDF` | `ap_manual_review` | `open` | `False` |: |
+| 5 | `EXC-ERR-337-339` | `UNPARSEABLE_PDF_REVIEW` | `ap_manual_review` | `open` | `False` |: |
 
 ---
 
-## 4. Captured Live n8n Execution Log (`n8n_app.execution_entity`)
-
-| Execution ID | Workflow ID | Workflow Name | Mode | Status | Started At |
-| :---: | :--- | :--- | :---: | :---: | :--- |
-| `342` | `6DnGt9KB4Gy2esC4` | Run Cumulative 3-Way AP Match in Postgres | `integrated` | `success` | `2026-11-26T08:25:59.181+00:00` |
-| `341` | `XruYeIIqBNuCaiPx` | Parse AP PDF Document Deterministically | `integrated` | `success` | `2026-11-26T08:25:58.711+00:00` |
-| `340` | `fAWxi4yBa7UgCxVJ` | Orchestrate Split-Shipment 3-Way AP Matching | `trigger` | `success` | `2026-11-26T08:25:58.627+00:00` |
-| `339` | `KG2YXlPDdU2ZpwsJ` | Route AP Match Exceptions and Handle SLA HITL | `error` | `success` | `2026-11-26T08:25:43.703+00:00` |
-| `338` | `XruYeIIqBNuCaiPx` | Parse AP PDF Document Deterministically | `integrated` | `success` | `2026-11-26T08:25:43.463+00:00` |
-| `337` | `fAWxi4yBa7UgCxVJ` | Orchestrate Split-Shipment 3-Way AP Matching | `trigger` | `error` | `2026-11-26T08:25:43.414+00:00` |
-| `336` | `KG2YXlPDdU2ZpwsJ` | Route AP Match Exceptions and Handle SLA HITL | `integrated` | `success` | `2026-11-26T08:25:42.424+00:00` |
-| `335` | `XruYeIIqBNuCaiPx` | Parse AP PDF Document Deterministically | `integrated` | `success` | `2026-11-26T08:25:42.252+00:00` |
-| `334` | `fAWxi4yBa7UgCxVJ` | Orchestrate Split-Shipment 3-Way AP Matching | `webhook` | `success` | `2026-11-26T08:25:42.191+00:00` |
-| `333` | `KG2YXlPDdU2ZpwsJ` | Route AP Match Exceptions and Handle SLA HITL | `integrated` | `success` | `2026-11-26T08:25:40.837+00:00` |
-| `332` | `6DnGt9KB4Gy2esC4` | Run Cumulative 3-Way AP Match in Postgres | `integrated` | `success` | `2026-11-26T08:25:40.658+00:00` |
-| `331` | `XruYeIIqBNuCaiPx` | Parse AP PDF Document Deterministically | `integrated` | `success` | `2026-11-26T08:25:40.364+00:00` |
-| `330` | `fAWxi4yBa7UgCxVJ` | Orchestrate Split-Shipment 3-Way AP Matching | `webhook` | `success` | `2026-11-26T08:25:40.302+00:00` |
-| `329` | `KG2YXlPDdU2ZpwsJ` | Route AP Match Exceptions and Handle SLA HITL | `webhook` | `success` | `2026-11-26T08:25:40.121+00:00` |
-| `328` | `KG2YXlPDdU2ZpwsJ` | Route AP Match Exceptions and Handle SLA HITL | `integrated` | `success` | `2026-11-26T08:25:39.773+00:00` |
-| `327` | `6DnGt9KB4Gy2esC4` | Run Cumulative 3-Way AP Match in Postgres | `integrated` | `success` | `2026-11-26T08:25:39.604+00:00` |
-| `326` | `XruYeIIqBNuCaiPx` | Parse AP PDF Document Deterministically | `integrated` | `success` | `2026-11-26T08:25:39.314+00:00` |
-| `325` | `fAWxi4yBa7UgCxVJ` | Orchestrate Split-Shipment 3-Way AP Matching | `webhook` | `success` | `2026-11-26T08:25:39.248+00:00` |
-| `324` | `6DnGt9KB4Gy2esC4` | Run Cumulative 3-Way AP Match in Postgres | `integrated` | `success` | `2026-11-26T08:25:39.039+00:00` |
-| `323` | `XruYeIIqBNuCaiPx` | Parse AP PDF Document Deterministically | `integrated` | `success` | `2026-11-26T08:25:38.749+00:00` |
-| `322` | `fAWxi4yBa7UgCxVJ` | Orchestrate Split-Shipment 3-Way AP Matching | `webhook` | `success` | `2026-11-26T08:25:38.683+00:00` |
-| `321` | `KG2YXlPDdU2ZpwsJ` | Route AP Match Exceptions and Handle SLA HITL | `webhook` | `success` | `2026-11-26T08:25:37.299+00:00` |
-| `320` | `KG2YXlPDdU2ZpwsJ` | Route AP Match Exceptions and Handle SLA HITL | `integrated` | `success` | `2026-11-26T08:25:36.973+00:00` |
-| `319` | `6DnGt9KB4Gy2esC4` | Run Cumulative 3-Way AP Match in Postgres | `integrated` | `success` | `2026-11-26T08:25:36.738+00:00` |
-| `318` | `XruYeIIqBNuCaiPx` | Parse AP PDF Document Deterministically | `integrated` | `success` | `2026-11-26T08:25:36.475+00:00` |

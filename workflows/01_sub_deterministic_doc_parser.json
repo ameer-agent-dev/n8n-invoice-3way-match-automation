@@ -1,305 +1,253 @@
-Postgres 16 is outside the supported range and receives compatibility support only. Upgrade to Postgres 17 or newer.
-Acquiring database migration lock...
-[
-  {
-    "updatedAt": "2026-11-26T08:22:13.749Z",
-    "createdAt": "2026-11-26T08:09:45.499Z",
-    "id": "XruYeIIqBNuCaiPx",
-    "name": "Parse AP PDF Document Deterministically",
-    "description": "Accepts IMAP binary PDFs, webhook base64 PDFs, or structured GRNs, archives raw PDFs to MinIO ap-docs, calls local pdfplumber/Tesseract doc-parser, and deterministically extracts base PO, split suffix, SKU, quantity, and exact 2-decimal unit price/total.",
-    "active": true,
-    "isArchived": false,
-    "nodes": [
-      {
-        "id": "d390aaef-19e0-44bf-9b80-7f68fc92a5e4",
-        "name": "When Called to Parse AP Document",
-        "type": "n8n-nodes-base.executeWorkflowTrigger",
-        "typeVersion": 1.3,
-        "position": [
-          0,
-          96
-        ],
-        "parameters": {
-          "inputSource": "passthrough"
-        }
-      },
-      {
-        "id": "5b1a5e40-c913-4e14-ae30-6564114dd97d",
-        "name": "Extract PDF Payload and Metadata",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          224,
-          96
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const item = $input.first();\nconst j = item.json || {};\nconst bin = item.binary || {};\nconst binKeys = Object.keys(bin);\nconst execId = String($execution.id || Date.now());\nconst docHint = String(j.doc_hint || j.doc_type || 'INVOICE').trim().toUpperCase();\n\nlet vendorEmail = 'vendor-ar@local.test';\nif (typeof j.vendor_email === 'string' && j.vendor_email.trim()) {\n  vendorEmail = j.vendor_email.trim();\n} else if (j.from && typeof j.from === 'object' && Array.isArray(j.from.value) && j.from.value[0]?.address) {\n  vendorEmail = String(j.from.value[0].address);\n} else if (typeof j.from === 'string' && j.from.includes('@')) {\n  const m = j.from.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/);\n  if (m) vendorEmail = m[0];\n}\n\n// Case 1: Binary attachment present (e.g., GreenMail IMAP emailReadImap)\nlet pdfBinKey = binKeys.find((k) => String(bin[k]?.fileName || '').toLowerCase().endsWith('.pdf')) || binKeys[0] || '';\nif (pdfBinKey) {\n  const rawBuf = await this.helpers.getBinaryDataBuffer(0, pdfBinKey);\n  const origName = String(bin[pdfBinKey]?.fileName || j.filename || 'imap_document.pdf');\n  const safeName = execId + '_' + origName.replace(/[^A-Za-z0-9._-]/g, '_');\n  const minioFolder = docHint === 'GRN' ? 'raw-grns' : 'raw-invoices';\n  const pdfBin = await this.helpers.prepareBinaryData(rawBuf, safeName, 'application/pdf');\n  pdfBin.fileName = safeName;\n  pdfBin.fileExtension = 'pdf';\n  pdfBin.mimeType = 'application/pdf';\n  return [{\n    json: {\n      has_pdf: true,\n      pdf_base64: rawBuf.toString('base64'),\n      source_filename: origName,\n      safe_filename: safeName,\n      minio_folder: minioFolder,\n      minio_object_key: minioFolder + '/' + safeName,\n      source_channel: String(j.source_channel || 'imap'),\n      doc_hint: docHint,\n      vendor_email: vendorEmail,\n      structured_payload: null\n    },\n    binary: { pdf_data: pdfBin }\n  }];\n}\n\n// Case 2: Base64 PDF provided in JSON (webhook /p06/invoice or /p06/grn)\nconst rawB64 = String(j.pdf_base64 || j.content_base64 || '').trim();\nif (rawB64.length > 0) {\n  const origName = String(j.filename || j.fileName || (docHint === 'GRN' ? 'grn_upload.pdf' : 'invoice_upload.pdf'));\n  const safeName = execId + '_' + origName.replace(/[^A-Za-z0-9._-]/g, '_');\n  const minioFolder = docHint === 'GRN' ? 'raw-grns' : 'raw-invoices';\n  let rawBuf;\n  try {\n    rawBuf = Buffer.from(rawB64, 'base64');\n  } catch (e) {\n    rawBuf = Buffer.from('');\n  }\n  const pdfBin = await this.helpers.prepareBinaryData(rawBuf, safeName, 'application/pdf');\n  pdfBin.fileName = safeName;\n  pdfBin.fileExtension = 'pdf';\n  pdfBin.mimeType = 'application/pdf';\n  return [{\n    json: {\n      has_pdf: true,\n      pdf_base64: rawB64,\n      source_filename: origName,\n      safe_filename: safeName,\n      minio_folder: minioFolder,\n      minio_object_key: minioFolder + '/' + safeName,\n      source_channel: String(j.source_channel || 'webhook'),\n      doc_hint: docHint,\n      vendor_email: vendorEmail,\n      structured_payload: null\n    },\n    binary: { pdf_data: pdfBin }\n  }];\n}\n\n// Case 3: Structured GRN JSON (no PDF binary — e.g. Receiving form or JSON API)\nreturn [{\n  json: {\n    has_pdf: false,\n    pdf_base64: '',\n    source_filename: String(j.filename || 'structured_grn.json'),\n    safe_filename: '',\n    minio_folder: '',\n    minio_object_key: '',\n    source_channel: String(j.source_channel || 'webhook'),\n    doc_hint: 'GRN',\n    vendor_email: vendorEmail,\n    structured_payload: j\n  }\n}];"
-        }
-      },
-      {
-        "id": "1935f195-a7e2-46af-bd6e-c8666b59ab5e",
-        "name": "Has PDF Binary to Parse",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          448,
-          96
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ Boolean($('Extract PDF Payload and Metadata').item.json.has_pdf) }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "0ea90bb2-6564-49c0-b647-3294a6464926",
-        "name": "Archive Raw PDF to MinIO",
-        "type": "n8n-nodes-base.s3",
-        "typeVersion": 1,
-        "position": [
-          720,
-          128
-        ],
-        "parameters": {
-          "resource": "file",
-          "operation": "upload",
-          "bucketName": "ap-docs",
-          "binaryData": true,
-          "binaryPropertyName": "pdf_data",
-          "additionalFields": {
-            "parentFolderKey": "={{ $('Extract PDF Payload and Metadata').item.json.minio_folder }}"
-          }
-        },
-        "credentials": {
-          "s3": {
-            "id": "cred_shared_minio_s3_01",
-            "name": "Shared MinIO S3"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 2,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "ac4bf702-1c58-4239-909c-56fb617993af",
-        "name": "Call Local Doc-Parser",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          944,
-          128
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_DOC_PARSER_URL || 'http://doc-parser:8001') + '/parse/base64' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ filename: $('Extract PDF Payload and Metadata').item.json.source_filename, content_base64: $('Extract PDF Payload and Metadata').item.json.pdf_base64, ocr_fallback: true }) }}",
-          "options": {
-            "timeout": 25000,
-            "response": {
-              "response": {
-                "fullResponse": true,
-                "neverError": true,
-                "responseFormat": "json"
-              }
-            }
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 2,
-        "waitBetweenTries": 1000
-      },
-      {
-        "id": "7da2e847-87a5-4ace-ab8d-58b4f291a649",
-        "name": "Parse Extracted PDF Fields Deterministically",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          1168,
-          128
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const meta = $('Extract PDF Payload and Metadata').first().json;\nconst resp = $input.first().json || {};\nconst statusCode = Number(resp.statusCode || 200);\nconst body = resp.body || resp;\nconst execId = String($execution.id || '');\n\nif (statusCode >= 400 || !body || typeof body.text !== 'string' || body.text.trim().length === 0) {\n  return [{\n    json: {\n      parse_ok: false,\n      error_code: 'UNPARSEABLE_PDF',\n      error_detail: String(body?.detail || ('Doc-parser rejected PDF with HTTP ' + statusCode)),\n      http_status: statusCode,\n      doc_type: meta.doc_hint,\n      source_channel: meta.source_channel,\n      source_filename: meta.source_filename,\n      minio_object_key: meta.minio_object_key,\n      vendor_email: meta.vendor_email,\n      parser_execution_id: execId\n    }\n  }];\n}\n\nconst text = body.text;\nconst isGrn = /GOODS\\s+RECEIPT|PACKING\\s+SLIP|\\bGRN\\b/i.test(text) || meta.doc_hint === 'GRN';\nconst docType = isGrn ? 'GRN' : 'INVOICE';\n\n// Normalize PO reference (handles PO12345, PO12345-a, PO-12345-b)\nconst poMatch = text.match(/\\bPO[-#]?(\\d+)(-[a-zA-Z0-9]+)?\\b/i);\nconst basePo = poMatch ? ('PO' + poMatch[1]) : '';\nconst splitSuffix = poMatch && poMatch[2] ? poMatch[2].toLowerCase() : '';\nconst fullPoRef = basePo ? (basePo + splitSuffix) : '';\n\nconst invMatch = text.match(/\\b(INV-[A-Z0-9-]+)\\b/i) || text.match(/Invoice\\s*(?:Number|No|#)[:\\s]+([A-Z0-9-]+)/i);\nconst invoiceNumber = invMatch ? invMatch[1].trim().toUpperCase() : (docType === 'INVOICE' ? ('INV-' + (basePo || 'UNKNOWN') + '-' + execId) : '');\n\nconst grnMatch = text.match(/\\b(GRN-[A-Z0-9-]+)\\b/i) || text.match(/(?:GRN|Receipt)\\s*(?:Number|No|#)[:\\s]+([A-Z0-9-]+)/i);\nconst grnNumber = grnMatch ? grnMatch[1].trim().toUpperCase() : (docType === 'GRN' ? ('GRN-' + (fullPoRef || execId)) : '');\n\nconst vendorMatch = text.match(/Vendor(?:\\s*Name)?[:\\s]+([^\\n\\r]+)/i);\nconst vendorName = vendorMatch ? vendorMatch[1].trim() : 'Unknown Vendor';\n\nconst emailMatch = text.match(/Vendor\\s*Email[:\\s]+([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})/i);\nconst vendorEmail = emailMatch ? emailMatch[1].trim().toLowerCase() : meta.vendor_email;\n\nconst skuMatch = text.match(/\\b(SKU-[A-Z0-9-]+)\\b/i) || text.match(/SKU[:\\s]+([A-Z0-9-]+)/i);\nconst sku = skuMatch ? skuMatch[1].trim().toUpperCase() : 'UNKNOWN';\n\nconst qtyMatch = text.match(/(?:Quantity\\s*(?:Received|Invoiced)?|Qty\\s*(?:Received|Invoiced)?)[:\\s]+(\\d+)/i);\nconst quantity = qtyMatch ? parseInt(qtyMatch[1], 10) : 0;\n\nconst parseMoneyCents = (raw) => {\n  if (!raw) return null;\n  const clean = String(raw).replace(/[,$\\s]/g, '');\n  const m = clean.match(/^(-?\\d+)(?:\\.(\\d{1,2}))?$/);\n  if (!m) return Math.round(Number(clean) * 100);\n  const sign = m[1].startsWith('-') ? -1 : 1;\n  const whole = Math.abs(parseInt(m[1], 10));\n  const frac = parseInt((m[2] || '').padEnd(2, '0'), 10);\n  return sign * (whole * 100 + frac);\n};\nconst centsToStr = (cents) => (cents / 100).toFixed(2);\n\nconst unitMatch = text.match(/Unit\\s*Price[:\\s]+\\$?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);\nconst totalMatch = text.match(/(?:Invoice\\s*Total|Receipt\\s*Total|Total\\s*Amount|Total)[:\\s]+\\$?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);\n\nconst unitCents = unitMatch ? parseMoneyCents(unitMatch[1]) : 0;\nconst totalCents = totalMatch ? parseMoneyCents(totalMatch[1]) : (quantity * (unitCents || 0));\n\nif (!basePo || quantity <= 0) {\n  return [{\n    json: {\n      parse_ok: false,\n      error_code: 'UNPARSEABLE_PDF',\n      error_detail: 'Extracted PDF text missing required PO number or positive quantity',\n      http_status: 422,\n      doc_type: docType,\n      source_channel: meta.source_channel,\n      source_filename: meta.source_filename,\n      minio_object_key: meta.minio_object_key,\n      vendor_email: vendorEmail,\n      parser_execution_id: execId\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    parse_ok: true,\n    error_code: '',\n    error_detail: '',\n    doc_type: docType,\n    base_po_number: basePo,\n    split_suffix: splitSuffix,\n    full_po_ref: fullPoRef,\n    invoice_number: invoiceNumber,\n    grn_number: grnNumber,\n    vendor_name: vendorName,\n    vendor_email: vendorEmail,\n    sku,\n    quantity,\n    unit_price: centsToStr(unitCents || 0),\n    total_amount: centsToStr(totalCents || 0),\n    doc_sha256: String(body.sha256 || ''),\n    parser_method: String(body.method || 'pdfplumber'),\n    minio_object_key: meta.minio_object_key,\n    source_channel: meta.source_channel,\n    source_filename: meta.source_filename,\n    parser_execution_id: execId\n  }\n}];"
-        }
-      },
-      {
-        "id": "c6cab5f8-6c42-453e-b988-6e1dee0d4284",
-        "name": "Normalize Structured GRN Payload",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          832,
-          192
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const meta = $('Extract PDF Payload and Metadata').first().json;\nconst p = meta.structured_payload || {};\nconst execId = String($execution.id || '');\nconst rawPo = String(p.po_number || p.base_po_number || '').trim();\nconst poMatch = rawPo.match(/^PO[-#]?(\\d+)(-[a-zA-Z0-9]+)?$/i);\nconst basePo = poMatch ? ('PO' + poMatch[1]) : rawPo.toUpperCase();\nlet suffix = String(p.split_suffix || (poMatch && poMatch[2] ? poMatch[2] : '')).trim().toLowerCase();\nif (suffix && !suffix.startsWith('-')) suffix = '-' + suffix;\nconst fullPoRef = basePo + suffix;\nconst qty = Math.trunc(Number(p.qty_received ?? p.quantity ?? 0));\nconst unitCents = Math.round(Number(p.unit_price || 0) * 100);\nconst totalCents = qty * unitCents;\nconst grnNumber = String(p.grn_number || ('GRN-' + fullPoRef)).trim().toUpperCase();\nif (!basePo || qty <= 0) {\n  return [{ json: { parse_ok: false, error_code: 'UNPARSEABLE_PDF', error_detail: 'Structured GRN missing po_number or positive qty_received', doc_type: 'GRN', source_channel: meta.source_channel, source_filename: meta.source_filename, minio_object_key: '', vendor_email: meta.vendor_email, parser_execution_id: execId } }];\n}\nreturn [{\n  json: {\n    parse_ok: true,\n    error_code: '',\n    error_detail: '',\n    doc_type: 'GRN',\n    base_po_number: basePo,\n    split_suffix: suffix,\n    full_po_ref: fullPoRef,\n    invoice_number: '',\n    grn_number: grnNumber,\n    vendor_name: String(p.vendor_name || 'Receiving Dock'),\n    vendor_email: meta.vendor_email,\n    sku: String(p.sku || 'UNKNOWN').trim().toUpperCase(),\n    quantity: qty,\n    unit_price: (unitCents / 100).toFixed(2),\n    total_amount: (totalCents / 100).toFixed(2),\n    doc_sha256: '',\n    parser_method: 'structured_json',\n    minio_object_key: '',\n    source_channel: meta.source_channel,\n    source_filename: meta.source_filename,\n    parser_execution_id: execId\n  }\n}];"
-        }
+{
+  "name": "[Invoice 3-Way Match] 2. PDF Invoice & PO Parser",
+  "description": "Accepts IMAP binary PDFs, webhook base64 PDFs, or structured GRNs, archives raw PDFs to MinIO ap-docs, calls local pdfplumber/Tesseract doc-parser, and deterministically extracts base PO, split suffix, SKU, quantity, and exact 2-decimal unit price/total.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "d390aaef-19e0-44bf-9b80-7f68fc92a5e4",
+      "name": "When Called to Parse AP Document",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        96
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
       }
-    ],
-    "connections": {
-      "When Called to Parse AP Document": {
-        "main": [
-          [
+    },
+    {
+      "id": "5b1a5e40-c913-4e14-ae30-6564114dd97d",
+      "name": "Extract PDF Payload and Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        96
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const item = $input.first();\nconst j = item.json || {};\nconst bin = item.binary || {};\nconst binKeys = Object.keys(bin);\nconst execId = String($execution.id || Date.now());\nconst docHint = String(j.doc_hint || j.doc_type || 'INVOICE').trim().toUpperCase();\n\nlet vendorEmail = 'vendor-ar@local.test';\nif (typeof j.vendor_email === 'string' && j.vendor_email.trim()) {\n  vendorEmail = j.vendor_email.trim();\n} else if (j.from && typeof j.from === 'object' && Array.isArray(j.from.value) && j.from.value[0]?.address) {\n  vendorEmail = String(j.from.value[0].address);\n} else if (typeof j.from === 'string' && j.from.includes('@')) {\n  const m = j.from.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/);\n  if (m) vendorEmail = m[0];\n}\n\n// Case 1: Binary attachment present (e.g., GreenMail IMAP emailReadImap)\nlet pdfBinKey = binKeys.find((k) => String(bin[k]?.fileName || '').toLowerCase().endsWith('.pdf')) || binKeys[0] || '';\nif (pdfBinKey) {\n  const rawBuf = await this.helpers.getBinaryDataBuffer(0, pdfBinKey);\n  const origName = String(bin[pdfBinKey]?.fileName || j.filename || 'imap_document.pdf');\n  const safeName = execId + '_' + origName.replace(/[^A-Za-z0-9._-]/g, '_');\n  const minioFolder = docHint === 'GRN' ? 'raw-grns' : 'raw-invoices';\n  const pdfBin = await this.helpers.prepareBinaryData(rawBuf, safeName, 'application/pdf');\n  pdfBin.fileName = safeName;\n  pdfBin.fileExtension = 'pdf';\n  pdfBin.mimeType = 'application/pdf';\n  return [{\n    json: {\n      has_pdf: true,\n      pdf_base64: rawBuf.toString('base64'),\n      source_filename: origName,\n      safe_filename: safeName,\n      minio_folder: minioFolder,\n      minio_object_key: minioFolder + '/' + safeName,\n      source_channel: String(j.source_channel || 'imap'),\n      doc_hint: docHint,\n      vendor_email: vendorEmail,\n      structured_payload: null\n    },\n    binary: { pdf_data: pdfBin }\n  }];\n}\n\n// Case 2: Base64 PDF provided in JSON (webhook /p06/invoice or /p06/grn)\nconst rawB64 = String(j.pdf_base64 || j.content_base64 || '').trim();\nif (rawB64.length > 0) {\n  const origName = String(j.filename || j.fileName || (docHint === 'GRN' ? 'grn_upload.pdf' : 'invoice_upload.pdf'));\n  const safeName = execId + '_' + origName.replace(/[^A-Za-z0-9._-]/g, '_');\n  const minioFolder = docHint === 'GRN' ? 'raw-grns' : 'raw-invoices';\n  let rawBuf;\n  try {\n    rawBuf = Buffer.from(rawB64, 'base64');\n  } catch (e) {\n    rawBuf = Buffer.from('');\n  }\n  const pdfBin = await this.helpers.prepareBinaryData(rawBuf, safeName, 'application/pdf');\n  pdfBin.fileName = safeName;\n  pdfBin.fileExtension = 'pdf';\n  pdfBin.mimeType = 'application/pdf';\n  return [{\n    json: {\n      has_pdf: true,\n      pdf_base64: rawB64,\n      source_filename: origName,\n      safe_filename: safeName,\n      minio_folder: minioFolder,\n      minio_object_key: minioFolder + '/' + safeName,\n      source_channel: String(j.source_channel || 'webhook'),\n      doc_hint: docHint,\n      vendor_email: vendorEmail,\n      structured_payload: null\n    },\n    binary: { pdf_data: pdfBin }\n  }];\n}\n\n// Case 3: Structured GRN JSON (no PDF binary — e.g. Receiving form or JSON API)\nreturn [{\n  json: {\n    has_pdf: false,\n    pdf_base64: '',\n    source_filename: String(j.filename || 'structured_grn.json'),\n    safe_filename: '',\n    minio_folder: '',\n    minio_object_key: '',\n    source_channel: String(j.source_channel || 'webhook'),\n    doc_hint: 'GRN',\n    vendor_email: vendorEmail,\n    structured_payload: j\n  }\n}];"
+      }
+    },
+    {
+      "id": "1935f195-a7e2-46af-bd6e-c8666b59ab5e",
+      "name": "Has PDF Binary to Parse",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
             {
-              "node": "Extract PDF Payload and Metadata",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Extract PDF Payload and Metadata": {
-        "main": [
-          [
-            {
-              "node": "Has PDF Binary to Parse",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Has PDF Binary to Parse": {
-        "main": [
-          [
-            {
-              "node": "Archive Raw PDF to MinIO",
-              "type": "main",
-              "index": 0
+              "leftValue": "={{ Boolean($('Extract PDF Payload and Metadata').item.json.has_pdf) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
             }
           ],
-          [
-            {
-              "node": "Normalize Structured GRN Payload",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Archive Raw PDF to MinIO": {
-        "main": [
-          [
-            {
-              "node": "Call Local Doc-Parser",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Call Local Doc-Parser": {
-        "main": [
-          [
-            {
-              "node": "Parse Extracted PDF Fields Deterministically",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      }
-    },
-    "settings": {
-      "executionOrder": "v1",
-      "availableInMCP": true,
-      "errorWorkflow": "KG2YXlPDdU2ZpwsJ"
-    },
-    "staticData": null,
-    "meta": {
-      "aiBuilderAssisted": true,
-      "builderVariant": "mcp"
-    },
-    "nodeGroups": [
-      {
-        "id": "a867f03a-7ffb-4e58-9a69-38b04e259a4a",
-        "name": "Archive and Parse PDF",
-        "nodeIds": [
-          "0ea90bb2-6564-49c0-b647-3294a6464926",
-          "ac4bf702-1c58-4239-909c-56fb617993af",
-          "7da2e847-87a5-4ace-ab8d-58b4f291a649"
-        ],
-        "description": "Archives raw PDF into MinIO ap-docs, calls local pdfplumber/Tesseract doc-parser, and extracts structured AP fields."
-      }
-    ],
-    "pinData": null,
-    "versionId": "96bf5fa3-caae-4cad-9db9-55f61a50764a",
-    "activeVersionId": "96bf5fa3-caae-4cad-9db9-55f61a50764a",
-    "versionCounter": 2,
-    "triggerCount": 0,
-    "sourceWorkflowId": null,
-    "tags": [
-      {
-        "updatedAt": "2026-11-26T04:00:15.445Z",
-        "createdAt": "2026-11-26T04:00:15.445Z",
-        "id": "xPDPA8oc8k6z2tyT",
-        "name": "subworkflow"
-      },
-      {
-        "updatedAt": "2026-11-26T08:19:21.047Z",
-        "createdAt": "2026-11-26T08:19:21.047Z",
-        "id": "kaiMx7xa6Vpu6mfG",
-        "name": "proj06"
-      },
-      {
-        "updatedAt": "2026-11-26T08:19:21.059Z",
-        "createdAt": "2026-11-26T08:19:21.059Z",
-        "id": "YiSHvwXlcJMWoJVU",
-        "name": "ap-matching"
-      },
-      {
-        "updatedAt": "2026-11-26T08:22:13.732Z",
-        "createdAt": "2026-11-26T08:22:13.732Z",
-        "id": "sELRMZoMcb379VRl",
-        "name": "doc-parser"
-      }
-    ],
-    "shared": [
-      {
-        "updatedAt": "2026-11-26T08:09:45.499Z",
-        "createdAt": "2026-11-26T08:09:45.499Z",
-        "role": "workflow:owner",
-        "workflowId": "XruYeIIqBNuCaiPx",
-        "projectId": "xijPJHRZH6z7wTq3",
-        "project": {
-          "updatedAt": "2026-11-26T02:47:41.107Z",
-          "createdAt": "2026-11-26T02:19:55.645Z",
-          "id": "xijPJHRZH6z7wTq3",
-          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
-          "type": "personal",
-          "icon": null,
-          "description": null,
-          "customTelemetryTags": [],
-          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
+          "combinator": "and"
         }
       }
-    ],
-    "versionMetadata": {
-      "name": "Initial version",
-      "description": "Created with 7 nodes: When Called to Parse AP Document, Extract PDF Payload and Metadata, Has PDF Binary to Parse, Archive Raw PDF to MinIO, Call Local Doc-Parser and 2 more"
+    },
+    {
+      "id": "0ea90bb2-6564-49c0-b647-3294a6464926",
+      "name": "Archive Raw PDF to MinIO",
+      "type": "n8n-nodes-base.s3",
+      "typeVersion": 1,
+      "position": [
+        720,
+        128
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "bucketName": "ap-docs",
+        "binaryData": true,
+        "binaryPropertyName": "pdf_data",
+        "additionalFields": {
+          "parentFolderKey": "={{ $('Extract PDF Payload and Metadata').item.json.minio_folder }}"
+        }
+      },
+      "credentials": {
+        "s3": {
+          "name": "MinIO S3"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ac4bf702-1c58-4239-909c-56fb617993af",
+      "name": "Call Local Doc-Parser",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        944,
+        128
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_DOC_PARSER_URL || 'http://doc-parser:8001') + '/parse/base64' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ filename: $('Extract PDF Payload and Metadata').item.json.source_filename, content_base64: $('Extract PDF Payload and Metadata').item.json.pdf_base64, ocr_fallback: true }) }}",
+        "options": {
+          "timeout": 25000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "7da2e847-87a5-4ace-ab8d-58b4f291a649",
+      "name": "Parse Extracted PDF Fields Deterministically",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        128
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const meta = $('Extract PDF Payload and Metadata').first().json;\nconst resp = $input.first().json || {};\nconst statusCode = Number(resp.statusCode || 200);\nconst body = resp.body || resp;\nconst execId = String($execution.id || '');\n\nif (statusCode >= 400 || !body || typeof body.text !== 'string' || body.text.trim().length === 0) {\n  return [{\n    json: {\n      parse_ok: false,\n      error_code: 'UNPARSEABLE_PDF',\n      error_detail: String(body?.detail || ('Doc-parser rejected PDF with HTTP ' + statusCode)),\n      http_status: statusCode,\n      doc_type: meta.doc_hint,\n      source_channel: meta.source_channel,\n      source_filename: meta.source_filename,\n      minio_object_key: meta.minio_object_key,\n      vendor_email: meta.vendor_email,\n      parser_execution_id: execId\n    }\n  }];\n}\n\nconst text = body.text;\nconst isGrn = /GOODS\\s+RECEIPT|PACKING\\s+SLIP|\\bGRN\\b/i.test(text) || meta.doc_hint === 'GRN';\nconst docType = isGrn ? 'GRN' : 'INVOICE';\n\n// Normalize PO reference (handles PO12345, PO12345-a, PO-12345-b)\nconst poMatch = text.match(/\\bPO[-#]?(\\d+)(-[a-zA-Z0-9]+)?\\b/i);\nconst basePo = poMatch ? ('PO' + poMatch[1]) : '';\nconst splitSuffix = poMatch && poMatch[2] ? poMatch[2].toLowerCase() : '';\nconst fullPoRef = basePo ? (basePo + splitSuffix) : '';\n\nconst invMatch = text.match(/\\b(INV-[A-Z0-9-]+)\\b/i) || text.match(/Invoice\\s*(?:Number|No|#)[:\\s]+([A-Z0-9-]+)/i);\nconst invoiceNumber = invMatch ? invMatch[1].trim().toUpperCase() : (docType === 'INVOICE' ? ('INV-' + (basePo || 'UNKNOWN') + '-' + execId) : '');\n\nconst grnMatch = text.match(/\\b(GRN-[A-Z0-9-]+)\\b/i) || text.match(/(?:GRN|Receipt)\\s*(?:Number|No|#)[:\\s]+([A-Z0-9-]+)/i);\nconst grnNumber = grnMatch ? grnMatch[1].trim().toUpperCase() : (docType === 'GRN' ? ('GRN-' + (fullPoRef || execId)) : '');\n\nconst vendorMatch = text.match(/Vendor(?:\\s*Name)?[:\\s]+([^\\n\\r]+)/i);\nconst vendorName = vendorMatch ? vendorMatch[1].trim() : 'Unknown Vendor';\n\nconst emailMatch = text.match(/Vendor\\s*Email[:\\s]+([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})/i);\nconst vendorEmail = emailMatch ? emailMatch[1].trim().toLowerCase() : meta.vendor_email;\n\nconst skuMatch = text.match(/\\b(SKU-[A-Z0-9-]+)\\b/i) || text.match(/SKU[:\\s]+([A-Z0-9-]+)/i);\nconst sku = skuMatch ? skuMatch[1].trim().toUpperCase() : 'UNKNOWN';\n\nconst qtyMatch = text.match(/(?:Quantity\\s*(?:Received|Invoiced)?|Qty\\s*(?:Received|Invoiced)?)[:\\s]+(\\d+)/i);\nconst quantity = qtyMatch ? parseInt(qtyMatch[1], 10) : 0;\n\nconst parseMoneyCents = (raw) => {\n  if (!raw) return null;\n  const clean = String(raw).replace(/[,$\\s]/g, '');\n  const m = clean.match(/^(-?\\d+)(?:\\.(\\d{1,2}))?$/);\n  if (!m) return Math.round(Number(clean) * 100);\n  const sign = m[1].startsWith('-') ? -1 : 1;\n  const whole = Math.abs(parseInt(m[1], 10));\n  const frac = parseInt((m[2] || '').padEnd(2, '0'), 10);\n  return sign * (whole * 100 + frac);\n};\nconst centsToStr = (cents) => (cents / 100).toFixed(2);\n\nconst unitMatch = text.match(/Unit\\s*Price[:\\s]+\\$?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);\nconst totalMatch = text.match(/(?:Invoice\\s*Total|Receipt\\s*Total|Total\\s*Amount|Total)[:\\s]+\\$?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);\n\nconst unitCents = unitMatch ? parseMoneyCents(unitMatch[1]) : 0;\nconst totalCents = totalMatch ? parseMoneyCents(totalMatch[1]) : (quantity * (unitCents || 0));\n\nif (!basePo || quantity <= 0) {\n  return [{\n    json: {\n      parse_ok: false,\n      error_code: 'UNPARSEABLE_PDF',\n      error_detail: 'Extracted PDF text missing required PO number or positive quantity',\n      http_status: 422,\n      doc_type: docType,\n      source_channel: meta.source_channel,\n      source_filename: meta.source_filename,\n      minio_object_key: meta.minio_object_key,\n      vendor_email: vendorEmail,\n      parser_execution_id: execId\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    parse_ok: true,\n    error_code: '',\n    error_detail: '',\n    doc_type: docType,\n    base_po_number: basePo,\n    split_suffix: splitSuffix,\n    full_po_ref: fullPoRef,\n    invoice_number: invoiceNumber,\n    grn_number: grnNumber,\n    vendor_name: vendorName,\n    vendor_email: vendorEmail,\n    sku,\n    quantity,\n    unit_price: centsToStr(unitCents || 0),\n    total_amount: centsToStr(totalCents || 0),\n    doc_sha256: String(body.sha256 || ''),\n    parser_method: String(body.method || 'pdfplumber'),\n    minio_object_key: meta.minio_object_key,\n    source_channel: meta.source_channel,\n    source_filename: meta.source_filename,\n    parser_execution_id: execId\n  }\n}];"
+      }
+    },
+    {
+      "id": "c6cab5f8-6c42-453e-b988-6e1dee0d4284",
+      "name": "Normalize Structured GRN Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        832,
+        192
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const meta = $('Extract PDF Payload and Metadata').first().json;\nconst p = meta.structured_payload || {};\nconst execId = String($execution.id || '');\nconst rawPo = String(p.po_number || p.base_po_number || '').trim();\nconst poMatch = rawPo.match(/^PO[-#]?(\\d+)(-[a-zA-Z0-9]+)?$/i);\nconst basePo = poMatch ? ('PO' + poMatch[1]) : rawPo.toUpperCase();\nlet suffix = String(p.split_suffix || (poMatch && poMatch[2] ? poMatch[2] : '')).trim().toLowerCase();\nif (suffix && !suffix.startsWith('-')) suffix = '-' + suffix;\nconst fullPoRef = basePo + suffix;\nconst qty = Math.trunc(Number(p.qty_received ?? p.quantity ?? 0));\nconst unitCents = Math.round(Number(p.unit_price || 0) * 100);\nconst totalCents = qty * unitCents;\nconst grnNumber = String(p.grn_number || ('GRN-' + fullPoRef)).trim().toUpperCase();\nif (!basePo || qty <= 0) {\n  return [{ json: { parse_ok: false, error_code: 'UNPARSEABLE_PDF', error_detail: 'Structured GRN missing po_number or positive qty_received', doc_type: 'GRN', source_channel: meta.source_channel, source_filename: meta.source_filename, minio_object_key: '', vendor_email: meta.vendor_email, parser_execution_id: execId } }];\n}\nreturn [{\n  json: {\n    parse_ok: true,\n    error_code: '',\n    error_detail: '',\n    doc_type: 'GRN',\n    base_po_number: basePo,\n    split_suffix: suffix,\n    full_po_ref: fullPoRef,\n    invoice_number: '',\n    grn_number: grnNumber,\n    vendor_name: String(p.vendor_name || 'Receiving Dock'),\n    vendor_email: meta.vendor_email,\n    sku: String(p.sku || 'UNKNOWN').trim().toUpperCase(),\n    quantity: qty,\n    unit_price: (unitCents / 100).toFixed(2),\n    total_amount: (totalCents / 100).toFixed(2),\n    doc_sha256: '',\n    parser_method: 'structured_json',\n    minio_object_key: '',\n    source_channel: meta.source_channel,\n    source_filename: meta.source_filename,\n    parser_execution_id: execId\n  }\n}];"
+      }
     }
+  ],
+  "connections": {
+    "When Called to Parse AP Document": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Payload and Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Payload and Metadata": {
+      "main": [
+        [
+          {
+            "node": "Has PDF Binary to Parse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has PDF Binary to Parse": {
+      "main": [
+        [
+          {
+            "node": "Archive Raw PDF to MinIO",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Structured GRN Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Archive Raw PDF to MinIO": {
+      "main": [
+        [
+          {
+            "node": "Call Local Doc-Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Local Doc-Parser": {
+      "main": [
+        [
+          {
+            "node": "Parse Extracted PDF Fields Deterministically",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "__SUB3_WORKFLOW_ID__"
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [
+    {
+      "id": "a867f03a-7ffb-4e58-9a69-38b04e259a4a",
+      "name": "Archive and Parse PDF",
+      "nodeIds": [
+        "0ea90bb2-6564-49c0-b647-3294a6464926",
+        "ac4bf702-1c58-4239-909c-56fb617993af",
+        "7da2e847-87a5-4ace-ab8d-58b4f291a649"
+      ],
+      "description": "Archives raw PDF into MinIO ap-docs, calls local pdfplumber/Tesseract doc-parser, and extracts structured AP fields."
+    }
+  ],
+  "pinData": null,
+  "sourceWorkflowId": null,
+  "tags": [
+    {
+      "name": "invoice-3way-match"
+    },
+    {
+      "name": "subworkflow"
+    }
+  ],
+  "versionMetadata": {
+    "name": "Initial version",
+    "description": "Created with 7 nodes: When Called to Parse AP Document, Extract PDF Payload and Metadata, Has PDF Binary to Parse, Archive Raw PDF to MinIO, Call Local Doc-Parser and 2 more"
   }
-]
+}

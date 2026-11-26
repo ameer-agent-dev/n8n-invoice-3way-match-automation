@@ -23,6 +23,11 @@ Automatically writes tests/TEST_REPORT.md with real execution IDs, HTTP codes, a
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _HelperPath
+if str(_HelperPath(__file__).resolve().parent) not in _sys.path:
+    _sys.path.insert(0, str(_HelperPath(__file__).resolve().parent))
+import _env_helpers as _envh
 import base64
 import datetime as dt
 import email.message
@@ -81,15 +86,8 @@ def _http_json(
 
 
 def _psql(sql: str, db: str = "n8n_portfolio", tuples_only: bool = True) -> str:
-    """Run SQL against shared-postgres via WSL2 docker exec (zero Windows psycopg2 needed)."""
-    flags = ["-U", "n8n_admin", "-d", db, "-v", "ON_ERROR_STOP=1"]
-    if tuples_only:
-        flags.extend(["-t", "-A"])
-    cmd = ["wsl", "-d", "Ubuntu", "--", "docker", "exec", "-i", "shared-postgres", "psql", *flags]
-    proc = subprocess.run(cmd, input=sql, text=True, capture_output=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"psql failed ({proc.returncode}): {proc.stderr.strip()}")
-    return proc.stdout.strip()
+    """Run SQL against PostgreSQL via Docker."""
+    return _envh.psql_exec(sql, default_container="p06-postgres", db=db, tuples_only=tuples_only)
 
 
 def _psql_json(sql: str, db: str = "n8n_portfolio") -> list[dict[str, Any]]:
@@ -101,39 +99,8 @@ def _psql_json(sql: str, db: str = "n8n_portfolio") -> list[dict[str, Any]]:
 
 
 def _minio_object_exists(bucket: str, key: str) -> tuple[bool, int]:
-    """Verify object exists inside shared-minio container data directory or via mc stat."""
-    safe_path = f"/data/{bucket}/{key}".replace("..", "")
-    cmd = [
-        "wsl",
-        "-d",
-        "Ubuntu",
-        "--",
-        "docker",
-        "exec",
-        "shared-minio",
-        "sh",
-        "-c",
-        f"test -e '{safe_path}' && stat -c '%s' '{safe_path}' || ls -la '/data/{bucket}/{os.path.dirname(key)}' 2>/dev/null | head -n 5",
-    ]
-    proc = subprocess.run(cmd, text=True, capture_output=True, check=False)
-    out = proc.stdout.strip()
-    if proc.returncode == 0 and out.isdigit():
-        return True, int(out)
-    # MinIO stores objects as directories containing xl.meta; check via mc stat if mc exists or test -d
-    cmd2 = [
-        "wsl",
-        "-d",
-        "Ubuntu",
-        "--",
-        "docker",
-        "exec",
-        "shared-minio",
-        "sh",
-        "-c",
-        f"test -e '/data/{bucket}/{key}' && echo FOUND || echo MISSING",
-    ]
-    proc2 = subprocess.run(cmd2, text=True, capture_output=True, check=False)
-    return ("FOUND" in proc2.stdout), 0
+    """Verify object exists in MinIO via authenticated S3 HTTP HEAD."""
+    return _envh.s3_head_object(bucket, key)
 
 
 def _send_smtp_pdf(
