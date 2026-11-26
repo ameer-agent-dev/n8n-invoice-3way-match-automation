@@ -97,7 +97,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const src = $('When Called to Route Exception').first().json || {};\nconst rawType = String(src.exception_type || 'UNPARSEABLE_PDF').trim().toUpperCase();\nlet ownerDepartment = 'ap_manual_review';\nlet allowedActions = ['hold_payment'];\nif (rawType === 'MISSING_GR' || rawType === 'QTY_VARIANCE') {\n  ownerDepartment = 'receiving';\n  allowedActions = ['confirm_receipt', 'hold_payment'];\n} else if (rawType === 'PRICE_VARIANCE') {\n  ownerDepartment = 'procurement';\n  allowedActions = ['approve_variance', 'update_po_price', 'hold_payment'];\n} else if (rawType === 'MISSING_PO') {\n  ownerDepartment = 'vendor_ar';\n  allowedActions = ['hold_payment'];\n}\nconst fmtMoney = (v) => {\n  const n = Number(v);\n  if (!Number.isFinite(n)) return '0.00';\n  return (Math.round(n * 100) / 100).toFixed(2);\n};\nconst safePo = String(src.base_po_number || 'NOPO').replace(/[^A-Za-z0-9_-]/g, '');\nconst safeInv = String(src.invoice_number || 'NOINV').replace(/[^A-Za-z0-9_-]/g, '');\nconst execId = String($execution.id || Date.now());\nconst exceptionCode = 'EXC-' + rawType + '-' + safePo + '-' + safeInv + '-' + execId;\nreturn [{\n  json: {\n    exception_code: exceptionCode,\n    exception_type: rawType,\n    owner_department: ownerDepartment,\n    allowed_actions: allowedActions,\n    base_po_number: String(src.base_po_number || ''),\n    invoice_number: String(src.invoice_number || ''),\n    sku: String(src.sku || ''),\n    vendor_name: String(src.vendor_name || 'Unknown Vendor'),\n    vendor_email: String(src.vendor_email || 'vendor-ar@local.test'),\n    po_unit_price: fmtMoney(src.po_unit_price),\n    invoiced_unit_price: fmtMoney(src.invoiced_unit_price),\n    price_variance: fmtMoney(src.price_variance),\n    total_variance: fmtMoney(src.total_variance),\n    qty_ordered: Math.trunc(Number(src.qty_ordered || 0)),\n    cumulative_qty_received: Math.trunc(Number(src.cumulative_qty_received || 0)),\n    qty_invoiced: Math.trunc(Number(src.qty_invoiced || 0)),\n    qty_variance: Math.trunc(Number(src.qty_variance || 0)),\n    source_filename: String(src.source_filename || ''),\n    error_details: String(src.error_details || ''),\n    form_url: ((typeof $env !== 'undefined' ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678') : 'http://n8n:5678').replace(/\\/+$/, '') + '/form/p06/exception-form'),\n    resolve_webhook: ((typeof $env !== 'undefined' ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || 'http://n8n:5678') : 'http://n8n:5678').replace(/\\/+$/, '') + '/webhook/p06/exception-resolve'),\n    router_execution_id: execId\n  }\n}];"
-      }
+      },
+      "notes": "Applies deterministic validation and business rules without external LLM calls.",
+      "notesInFlow": true
     },
     {
       "id": "abf5f6b5-8677-4c9d-8df0-32ef8663dd4c",
@@ -119,7 +121,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Stores monetary figures in exact NUMERIC(12,2) columns to avoid float drift.",
+      "notesInFlow": true
     },
     {
       "id": "a21f7e40-be2a-4213-b1fb-4bea1e7a2fbf",
@@ -164,7 +168,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const d = $('Determine Exception Owner and Code').first().json;\nconst rec = $('Insert Match Exception Record').first().json;\nconst generatedAt = new Date().toISOString();\nconst esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst html = [\n  '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>',\n  'body{font-family:Arial,Helvetica,sans-serif;color:#1e293b;margin:36px;line-height:1.5;}',\n  'h1{color:#991b1b;border-bottom:3px solid #dc2626;padding-bottom:10px;margin-bottom:8px;}',\n  '.meta{background:#fef2f2;border:1px solid #fecaca;padding:14px;border-radius:6px;margin:16px 0;}',\n  'table{width:100%;border-collapse:collapse;margin-top:16px;}',\n  'th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;}',\n  'th{background:#f1f5f9;width:36%;}',\n  '.footer{margin-top:28px;font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:12px;}',\n  '</style></head><body>',\n  '<h1>ACCOUNTS PAYABLE DISCREPANCY DISPUTE NOTICE</h1>',\n  '<div class=\"meta\"><strong>Dispute Reason:</strong> MISSING PURCHASE ORDER (Unreferenced PO Number)<br/>',\n  '<strong>Exception Code:</strong> ' + esc(d.exception_code) + '<br/>',\n  '<strong>Issued At:</strong> ' + esc(generatedAt) + '</div>',\n  '<p>Dear ' + esc(d.vendor_name) + ' Accounts Receivable Team,</p>',\n  '<p>Our automated 3-way Accounts Payable matching engine could not locate a valid approved Purchase Order matching the reference listed on your submitted invoice. Payment has been placed on automated dispute hold pending remediation.</p>',\n  '<table>',\n  '<tr><th>Exception Record ID</th><td>' + esc(rec.id) + '</td></tr>',\n  '<tr><th>Exception Code</th><td>' + esc(d.exception_code) + '</td></tr>',\n  '<tr><th>Vendor Invoice Number</th><td>' + esc(d.invoice_number) + '</td></tr>',\n  '<tr><th>Unrecognized PO Reference</th><td>' + esc(d.base_po_number) + '</td></tr>',\n  '<tr><th>SKU / Line Item</th><td>' + esc(d.sku) + '</td></tr>',\n  '<tr><th>Quantity Invoiced</th><td>' + esc(d.qty_invoiced) + '</td></tr>',\n  '<tr><th>Invoiced Unit Price</th><td>$' + esc(d.invoiced_unit_price) + ' USD</td></tr>',\n  '<tr><th>Disputed Total Amount</th><td><strong>$' + esc(d.total_variance) + ' USD</strong></td></tr>',\n  '<tr><th>Source Document</th><td>' + esc(d.source_filename) + '</td></tr>',\n  '</table>',\n  '<h3>Required Vendor AR Action</h3>',\n  '<p>Please reply to <strong>ap@local.test</strong> with either: (1) a revised invoice citing a valid approved Purchase Order number, or (2) a formal credit memo cancelling invoice <strong>' + esc(d.invoice_number) + '</strong>.</p>',\n  '<div class=\"footer\">Generated deterministically by n8n Split-Shipment 3-Way AP Matching Engine ($0/mo Gotenberg Chromium PDF Renderer).</div>',\n  '</body></html>'\n].join('');\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, 'utf8'), 'index.html', 'text/html');\nhtmlBin.fileName = 'index.html';\nhtmlBin.fileExtension = 'html';\nhtmlBin.mimeType = 'text/html';\nreturn [{ json: { exception_id: rec.id, exception_code: d.exception_code, generated_at: generatedAt }, binary: { index_html: htmlBin } }];"
-      }
+      },
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "0b074b2e-5c2c-43ec-8244-bf6c60b1323a",
@@ -201,7 +207,9 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Renders the HTML report into a deterministic PDF via local Gotenberg.",
+      "notesInFlow": true
     },
     {
       "id": "75e5b839-a810-44a7-bd2e-b54b95608f33",
@@ -216,7 +224,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const d = $('Determine Exception Owner and Code').first().json;\nconst rec = $('Insert Match Exception Record').first().json;\nconst item = $input.first();\nconst pdfBuf = await this.helpers.getBinaryDataBuffer(0, 'pdf_data');\nconst safeCode = String(d.exception_code || 'DISPUTE').replace(/[^A-Za-z0-9_-]/g, '_');\nconst fileName = 'dispute_' + safeCode + '.pdf';\nconst minioFolder = 'disputes/' + (String(d.base_po_number || 'MISSING_PO').replace(/[^A-Za-z0-9_-]/g, ''));\nconst pdfBin = await this.helpers.prepareBinaryData(pdfBuf, fileName, 'application/pdf');\npdfBin.fileName = fileName;\npdfBin.fileExtension = 'pdf';\npdfBin.mimeType = 'application/pdf';\nreturn [{\n  json: {\n    exception_id: rec.id,\n    exception_code: d.exception_code,\n    base_po_number: d.base_po_number,\n    invoice_number: d.invoice_number,\n    vendor_name: d.vendor_name,\n    vendor_email: d.vendor_email || 'vendor-ar@local.test',\n    total_variance: d.total_variance,\n    dispute_filename: fileName,\n    minio_folder: minioFolder,\n    dispute_pdf_minio_key: minioFolder + '/' + fileName,\n    pdf_size_bytes: pdfBuf.length\n  },\n  binary: { pdf_data: pdfBin }\n}];"
-      }
+      },
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "89c2dc7e-ca68-41cc-ba00-e05fb97b9cd3",
@@ -245,7 +255,9 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Archives immutable PDF evidence in MinIO so audit artifacts survive container restarts.",
+      "notesInFlow": true
     },
     {
       "id": "dfc4c96d-a4c0-47b1-91e5-8b0f80bcb557",
@@ -284,7 +296,9 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "146eeab3-95e7-409b-9bef-5048bd4831eb",
@@ -421,7 +435,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "9d338b46-8363-437e-aef1-ff3058a7d5fe",
@@ -618,7 +634,9 @@
         }
       },
       "alwaysOutputData": true,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Stores monetary figures in exact NUMERIC(12,2) columns to avoid float drift.",
+      "notesInFlow": true
     },
     {
       "id": "6e6cf6a8-5d83-4755-bc7e-460ec9acde82",
@@ -704,7 +722,9 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Archives the generated CSV audit trail in MinIO before downstream dispatch.",
+      "notesInFlow": true
     },
     {
       "id": "89667027-af2a-445f-88f5-542eb8ae9025",
@@ -727,7 +747,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "08a6e80d-c1bc-42f7-aa69-4d43156c7c39",
@@ -788,7 +810,9 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "62f88677-ef6a-4e41-81e4-4c2258823163",
@@ -966,7 +990,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "b2747f3a-434c-4d72-aaef-3cbecfa10a42",
@@ -988,7 +1014,9 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "e8e1bf76-3e72-43c7-995e-09bf043e62a8",
@@ -1028,7 +1056,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Queries overdue or stalled rows atomically for scheduled escalation.",
+      "notesInFlow": true
     },
     {
       "id": "cf3e9917-2335-487e-8364-37685938ecbf",
@@ -1050,7 +1080,9 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "5ccde756-ab97-4ef7-86c0-2040202e457a",
@@ -1061,7 +1093,9 @@
         0,
         1648
       ],
-      "parameters": {}
+      "parameters": {},
+      "notes": "Catches unhandled workflow crashes so failures are logged and alerted without silent drops.",
+      "notesInFlow": true
     },
     {
       "id": "983c4496-8f35-46b7-989c-d37ec5db8cad",
@@ -1084,7 +1118,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Persists failure telemetry in Postgres so operators can audit and replay.",
+      "notesInFlow": true
     },
     {
       "id": "9bfabfa1-a6d8-4be8-9a59-c1281102bebb",
@@ -1106,7 +1142,57 @@
           "timeout": 6000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
+    },
+    {
+      "id": "eb33416c-8345-4878-80df-21b9e82fdc35",
+      "name": "Section 1: Department Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -208
+      ],
+      "parameters": {
+        "content": "### 1. Department Routing\nSends qty gaps to Receiving, price hikes to Procurement, missing PO to vendor.",
+        "width": 1024,
+        "height": 144,
+        "color": 3
+      }
+    },
+    {
+      "id": "c3a0780d-a4e7-44c0-a1b2-016212f49da2",
+      "name": "Section 2: Dispute PDF & Resolution",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1056,
+        -208
+      ],
+      "parameters": {
+        "content": "### 2. Dispute PDF & Resolution\nRenders Gotenberg dispute PDFs and processes team resolutions.",
+        "width": 1024,
+        "height": 144,
+        "color": 4
+      }
+    },
+    {
+      "id": "a94f929b-ca2b-4b20-9921-527778807a53",
+      "name": "Section 3: 48h SLA & Error Handler",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2112,
+        -208
+      ],
+      "parameters": {
+        "content": "### 3. 48h SLA & Error Handler\nEscalates overdue exceptions to AP Controller and logs crashes.",
+        "width": 1024,
+        "height": 144,
+        "color": 7
+      }
     }
   ],
   "connections": {

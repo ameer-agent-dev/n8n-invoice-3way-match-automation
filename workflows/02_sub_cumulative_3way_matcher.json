@@ -134,7 +134,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Uses ON CONFLICT deduplication so retried deliveries stay strictly idempotent.",
+      "notesInFlow": true
     },
     {
       "id": "d3ea8f86-378b-4558-9fa9-cbea586fc265",
@@ -156,7 +158,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Uses ON CONFLICT deduplication so retried deliveries stay strictly idempotent.",
+      "notesInFlow": true
     },
     {
       "id": "85e4f53c-a7a1-48d9-ae2d-8965ca60e480",
@@ -286,7 +290,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Uses ON CONFLICT deduplication so retried deliveries stay strictly idempotent.",
+      "notesInFlow": true
     },
     {
       "id": "11197605-df60-40af-b42d-f2c27dbf760b",
@@ -308,7 +314,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Uses ON CONFLICT deduplication so retried deliveries stay strictly idempotent.",
+      "notesInFlow": true
     },
     {
       "id": "1057c195-f44e-4969-9d10-64984763033a",
@@ -365,7 +373,9 @@
       "retryOnFail": true,
       "maxTries": 2,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Archives the generated CSV audit trail in MinIO before downstream dispatch.",
+      "notesInFlow": true
     },
     {
       "id": "6f3653bf-d12f-470d-8687-3aa971302b7d",
@@ -387,7 +397,9 @@
         "postgres": {
           "name": "Postgres"
         }
-      }
+      },
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "c79c1e45-a255-463c-bdf7-ad32c1ce88f5",
@@ -721,6 +733,38 @@
             }
           ]
         }
+      }
+    },
+    {
+      "id": "3c6b1481-d536-4278-b4a3-8e934f837e79",
+      "name": "Section 1: PO & Split-GRN Lookup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -112
+      ],
+      "parameters": {
+        "content": "### 1. PO & Split-GRN Lookup\nAggregates all partial packing slips linked to the base PO number.",
+        "width": 1056,
+        "height": 144,
+        "color": 5
+      }
+    },
+    {
+      "id": "6dbd6d0d-a03c-4376-8fbd-b2eb4a10bdd2",
+      "name": "Section 2: Decimal 3-Way Math",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1088,
+        -112
+      ],
+      "parameters": {
+        "content": "### 2. Decimal 3-Way Math\nComputes exact NUMERIC(12,2) quantity and unit-price variances.",
+        "width": 1056,
+        "height": 144,
+        "color": 4
       }
     }
   ],

@@ -29,7 +29,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const item = $input.first();\nconst j = item.json || {};\nconst bin = item.binary || {};\nconst binKeys = Object.keys(bin);\nconst execId = String($execution.id || Date.now());\nconst docHint = String(j.doc_hint || j.doc_type || 'INVOICE').trim().toUpperCase();\n\nlet vendorEmail = 'vendor-ar@local.test';\nif (typeof j.vendor_email === 'string' && j.vendor_email.trim()) {\n  vendorEmail = j.vendor_email.trim();\n} else if (j.from && typeof j.from === 'object' && Array.isArray(j.from.value) && j.from.value[0]?.address) {\n  vendorEmail = String(j.from.value[0].address);\n} else if (typeof j.from === 'string' && j.from.includes('@')) {\n  const m = j.from.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/);\n  if (m) vendorEmail = m[0];\n}\n\n// Case 1: Binary attachment present (e.g., GreenMail IMAP emailReadImap)\nlet pdfBinKey = binKeys.find((k) => String(bin[k]?.fileName || '').toLowerCase().endsWith('.pdf')) || binKeys[0] || '';\nif (pdfBinKey) {\n  const rawBuf = await this.helpers.getBinaryDataBuffer(0, pdfBinKey);\n  const origName = String(bin[pdfBinKey]?.fileName || j.filename || 'imap_document.pdf');\n  const safeName = execId + '_' + origName.replace(/[^A-Za-z0-9._-]/g, '_');\n  const minioFolder = docHint === 'GRN' ? 'raw-grns' : 'raw-invoices';\n  const pdfBin = await this.helpers.prepareBinaryData(rawBuf, safeName, 'application/pdf');\n  pdfBin.fileName = safeName;\n  pdfBin.fileExtension = 'pdf';\n  pdfBin.mimeType = 'application/pdf';\n  return [{\n    json: {\n      has_pdf: true,\n      pdf_base64: rawBuf.toString('base64'),\n      source_filename: origName,\n      safe_filename: safeName,\n      minio_folder: minioFolder,\n      minio_object_key: minioFolder + '/' + safeName,\n      source_channel: String(j.source_channel || 'imap'),\n      doc_hint: docHint,\n      vendor_email: vendorEmail,\n      structured_payload: null\n    },\n    binary: { pdf_data: pdfBin }\n  }];\n}\n\n// Case 2: Base64 PDF provided in JSON (webhook /p06/invoice or /p06/grn)\nconst rawB64 = String(j.pdf_base64 || j.content_base64 || '').trim();\nif (rawB64.length > 0) {\n  const origName = String(j.filename || j.fileName || (docHint === 'GRN' ? 'grn_upload.pdf' : 'invoice_upload.pdf'));\n  const safeName = execId + '_' + origName.replace(/[^A-Za-z0-9._-]/g, '_');\n  const minioFolder = docHint === 'GRN' ? 'raw-grns' : 'raw-invoices';\n  let rawBuf;\n  try {\n    rawBuf = Buffer.from(rawB64, 'base64');\n  } catch (e) {\n    rawBuf = Buffer.from('');\n  }\n  const pdfBin = await this.helpers.prepareBinaryData(rawBuf, safeName, 'application/pdf');\n  pdfBin.fileName = safeName;\n  pdfBin.fileExtension = 'pdf';\n  pdfBin.mimeType = 'application/pdf';\n  return [{\n    json: {\n      has_pdf: true,\n      pdf_base64: rawB64,\n      source_filename: origName,\n      safe_filename: safeName,\n      minio_folder: minioFolder,\n      minio_object_key: minioFolder + '/' + safeName,\n      source_channel: String(j.source_channel || 'webhook'),\n      doc_hint: docHint,\n      vendor_email: vendorEmail,\n      structured_payload: null\n    },\n    binary: { pdf_data: pdfBin }\n  }];\n}\n\n// Case 3: Structured GRN JSON (no PDF binary — e.g. Receiving form or JSON API)\nreturn [{\n  json: {\n    has_pdf: false,\n    pdf_base64: '',\n    source_filename: String(j.filename || 'structured_grn.json'),\n    safe_filename: '',\n    minio_folder: '',\n    minio_object_key: '',\n    source_channel: String(j.source_channel || 'webhook'),\n    doc_hint: 'GRN',\n    vendor_email: vendorEmail,\n    structured_payload: j\n  }\n}];"
-      }
+      },
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "1935f195-a7e2-46af-bd6e-c8666b59ab5e",
@@ -133,7 +135,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const meta = $('Extract PDF Payload and Metadata').first().json;\nconst resp = $input.first().json || {};\nconst statusCode = Number(resp.statusCode || 200);\nconst body = resp.body || resp;\nconst execId = String($execution.id || '');\n\nif (statusCode >= 400 || !body || typeof body.text !== 'string' || body.text.trim().length === 0) {\n  return [{\n    json: {\n      parse_ok: false,\n      error_code: 'UNPARSEABLE_PDF',\n      error_detail: String(body?.detail || ('Doc-parser rejected PDF with HTTP ' + statusCode)),\n      http_status: statusCode,\n      doc_type: meta.doc_hint,\n      source_channel: meta.source_channel,\n      source_filename: meta.source_filename,\n      minio_object_key: meta.minio_object_key,\n      vendor_email: meta.vendor_email,\n      parser_execution_id: execId\n    }\n  }];\n}\n\nconst text = body.text;\nconst isGrn = /GOODS\\s+RECEIPT|PACKING\\s+SLIP|\\bGRN\\b/i.test(text) || meta.doc_hint === 'GRN';\nconst docType = isGrn ? 'GRN' : 'INVOICE';\n\n// Normalize PO reference (handles PO12345, PO12345-a, PO-12345-b)\nconst poMatch = text.match(/\\bPO[-#]?(\\d+)(-[a-zA-Z0-9]+)?\\b/i);\nconst basePo = poMatch ? ('PO' + poMatch[1]) : '';\nconst splitSuffix = poMatch && poMatch[2] ? poMatch[2].toLowerCase() : '';\nconst fullPoRef = basePo ? (basePo + splitSuffix) : '';\n\nconst invMatch = text.match(/\\b(INV-[A-Z0-9-]+)\\b/i) || text.match(/Invoice\\s*(?:Number|No|#)[:\\s]+([A-Z0-9-]+)/i);\nconst invoiceNumber = invMatch ? invMatch[1].trim().toUpperCase() : (docType === 'INVOICE' ? ('INV-' + (basePo || 'UNKNOWN') + '-' + execId) : '');\n\nconst grnMatch = text.match(/\\b(GRN-[A-Z0-9-]+)\\b/i) || text.match(/(?:GRN|Receipt)\\s*(?:Number|No|#)[:\\s]+([A-Z0-9-]+)/i);\nconst grnNumber = grnMatch ? grnMatch[1].trim().toUpperCase() : (docType === 'GRN' ? ('GRN-' + (fullPoRef || execId)) : '');\n\nconst vendorMatch = text.match(/Vendor(?:\\s*Name)?[:\\s]+([^\\n\\r]+)/i);\nconst vendorName = vendorMatch ? vendorMatch[1].trim() : 'Unknown Vendor';\n\nconst emailMatch = text.match(/Vendor\\s*Email[:\\s]+([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})/i);\nconst vendorEmail = emailMatch ? emailMatch[1].trim().toLowerCase() : meta.vendor_email;\n\nconst skuMatch = text.match(/\\b(SKU-[A-Z0-9-]+)\\b/i) || text.match(/SKU[:\\s]+([A-Z0-9-]+)/i);\nconst sku = skuMatch ? skuMatch[1].trim().toUpperCase() : 'UNKNOWN';\n\nconst qtyMatch = text.match(/(?:Quantity\\s*(?:Received|Invoiced)?|Qty\\s*(?:Received|Invoiced)?)[:\\s]+(\\d+)/i);\nconst quantity = qtyMatch ? parseInt(qtyMatch[1], 10) : 0;\n\nconst parseMoneyCents = (raw) => {\n  if (!raw) return null;\n  const clean = String(raw).replace(/[,$\\s]/g, '');\n  const m = clean.match(/^(-?\\d+)(?:\\.(\\d{1,2}))?$/);\n  if (!m) return Math.round(Number(clean) * 100);\n  const sign = m[1].startsWith('-') ? -1 : 1;\n  const whole = Math.abs(parseInt(m[1], 10));\n  const frac = parseInt((m[2] || '').padEnd(2, '0'), 10);\n  return sign * (whole * 100 + frac);\n};\nconst centsToStr = (cents) => (cents / 100).toFixed(2);\n\nconst unitMatch = text.match(/Unit\\s*Price[:\\s]+\\$?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);\nconst totalMatch = text.match(/(?:Invoice\\s*Total|Receipt\\s*Total|Total\\s*Amount|Total)[:\\s]+\\$?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);\n\nconst unitCents = unitMatch ? parseMoneyCents(unitMatch[1]) : 0;\nconst totalCents = totalMatch ? parseMoneyCents(totalMatch[1]) : (quantity * (unitCents || 0));\n\nif (!basePo || quantity <= 0) {\n  return [{\n    json: {\n      parse_ok: false,\n      error_code: 'UNPARSEABLE_PDF',\n      error_detail: 'Extracted PDF text missing required PO number or positive quantity',\n      http_status: 422,\n      doc_type: docType,\n      source_channel: meta.source_channel,\n      source_filename: meta.source_filename,\n      minio_object_key: meta.minio_object_key,\n      vendor_email: vendorEmail,\n      parser_execution_id: execId\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    parse_ok: true,\n    error_code: '',\n    error_detail: '',\n    doc_type: docType,\n    base_po_number: basePo,\n    split_suffix: splitSuffix,\n    full_po_ref: fullPoRef,\n    invoice_number: invoiceNumber,\n    grn_number: grnNumber,\n    vendor_name: vendorName,\n    vendor_email: vendorEmail,\n    sku,\n    quantity,\n    unit_price: centsToStr(unitCents || 0),\n    total_amount: centsToStr(totalCents || 0),\n    doc_sha256: String(body.sha256 || ''),\n    parser_method: String(body.method || 'pdfplumber'),\n    minio_object_key: meta.minio_object_key,\n    source_channel: meta.source_channel,\n    source_filename: meta.source_filename,\n    parser_execution_id: execId\n  }\n}];"
-      }
+      },
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "c6cab5f8-6c42-453e-b988-6e1dee0d4284",
@@ -148,6 +152,40 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const meta = $('Extract PDF Payload and Metadata').first().json;\nconst p = meta.structured_payload || {};\nconst execId = String($execution.id || '');\nconst rawPo = String(p.po_number || p.base_po_number || '').trim();\nconst poMatch = rawPo.match(/^PO[-#]?(\\d+)(-[a-zA-Z0-9]+)?$/i);\nconst basePo = poMatch ? ('PO' + poMatch[1]) : rawPo.toUpperCase();\nlet suffix = String(p.split_suffix || (poMatch && poMatch[2] ? poMatch[2] : '')).trim().toLowerCase();\nif (suffix && !suffix.startsWith('-')) suffix = '-' + suffix;\nconst fullPoRef = basePo + suffix;\nconst qty = Math.trunc(Number(p.qty_received ?? p.quantity ?? 0));\nconst unitCents = Math.round(Number(p.unit_price || 0) * 100);\nconst totalCents = qty * unitCents;\nconst grnNumber = String(p.grn_number || ('GRN-' + fullPoRef)).trim().toUpperCase();\nif (!basePo || qty <= 0) {\n  return [{ json: { parse_ok: false, error_code: 'UNPARSEABLE_PDF', error_detail: 'Structured GRN missing po_number or positive qty_received', doc_type: 'GRN', source_channel: meta.source_channel, source_filename: meta.source_filename, minio_object_key: '', vendor_email: meta.vendor_email, parser_execution_id: execId } }];\n}\nreturn [{\n  json: {\n    parse_ok: true,\n    error_code: '',\n    error_detail: '',\n    doc_type: 'GRN',\n    base_po_number: basePo,\n    split_suffix: suffix,\n    full_po_ref: fullPoRef,\n    invoice_number: '',\n    grn_number: grnNumber,\n    vendor_name: String(p.vendor_name || 'Receiving Dock'),\n    vendor_email: meta.vendor_email,\n    sku: String(p.sku || 'UNKNOWN').trim().toUpperCase(),\n    quantity: qty,\n    unit_price: (unitCents / 100).toFixed(2),\n    total_amount: (totalCents / 100).toFixed(2),\n    doc_sha256: '',\n    parser_method: 'structured_json',\n    minio_object_key: '',\n    source_channel: meta.source_channel,\n    source_filename: meta.source_filename,\n    parser_execution_id: execId\n  }\n}];"
+      },
+      "notes": "Applies deterministic validation and business rules without external LLM calls.",
+      "notesInFlow": true
+    },
+    {
+      "id": "cb277014-afc4-4bc6-99e2-ba378dca7dec",
+      "name": "Section 1: Local PDF & OCR Parse",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -112
+      ],
+      "parameters": {
+        "content": "### 1. Local PDF & OCR Parse\nSends PDF to bundled pdfplumber + Tesseract service with zero LLM cost.",
+        "width": 672,
+        "height": 144,
+        "color": 5
+      }
+    },
+    {
+      "id": "f0132b6e-05e9-4d5c-a521-e9390939389f",
+      "name": "Section 2: MinIO Evidence Archive",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        704,
+        -112
+      ],
+      "parameters": {
+        "content": "### 2. MinIO Evidence Archive\nStores the original vendor PDF in MinIO and returns parsed lines.",
+        "width": 672,
+        "height": 144,
+        "color": 4
       }
     }
   ],

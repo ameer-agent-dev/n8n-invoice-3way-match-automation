@@ -73,7 +73,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "bf734d50-3657-4410-9348-3359d184be86",
@@ -291,7 +293,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "ed716803-03a0-400a-9cf8-36923c96467e",
@@ -495,7 +499,9 @@
         "mode": "runOnceForAllItems",
         "language": "javaScript",
         "jsCode": "const d = $('Parse IMAP Invoice PDF').first().json || {};\nthrow new Error('UNPARSEABLE_PDF: ' + (d.source_filename || 'imap_attachment.pdf') + ' - ' + (d.error_detail || 'Corrupted or unreadable PDF'));"
-      }
+      },
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "cdacc04b-7f93-469a-8316-d9886435cc46",
@@ -595,7 +601,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Rejects malformed payloads early with HTTP 400 before touching storage.",
+      "notesInFlow": true
     },
     {
       "id": "9487ae18-8642-42f8-9beb-15f5bc7b3b83",
@@ -647,7 +655,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "b40bc876-6761-4b11-b8c4-ef5c4bff8111",
@@ -866,7 +876,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "65704947-d318-4c65-adf3-72bb98cacc94",
@@ -1459,7 +1471,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Rejects malformed payloads early with HTTP 400 before touching storage.",
+      "notesInFlow": true
     },
     {
       "id": "92e2ed4c-4e60-43a4-b432-10b4fca641d9",
@@ -1511,7 +1525,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "031f88e1-4889-4e99-9de9-f1acd1f899eb",
@@ -2208,6 +2224,54 @@
             }
           ]
         }
+      }
+    },
+    {
+      "id": "a5efc354-1169-461b-88ab-18a3509e9061",
+      "name": "Section 1: Invoice & GRN Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -208
+      ],
+      "parameters": {
+        "content": "### 1. Invoice & GRN Intake\nReceives emailed PDFs, webhooks, and warehouse packing slip forms.",
+        "width": 768,
+        "height": 144,
+        "color": 5
+      }
+    },
+    {
+      "id": "cd2a1ee4-0aa6-4475-9142-d2023d05736d",
+      "name": "Section 2: Parse & Cumulative Match",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        800,
+        -208
+      ],
+      "parameters": {
+        "content": "### 2. Parse & Cumulative Match\nExtracts line items and reconciles against POs and split GRNs.",
+        "width": 768,
+        "height": 144,
+        "color": 4
+      }
+    },
+    {
+      "id": "8ee11d91-ab01-494d-808f-057668104a37",
+      "name": "Section 3: Approval or Exception",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        -208
+      ],
+      "parameters": {
+        "content": "### 3. Approval or Exception\nAuto-approves exact matches and routes mismatches to owners.",
+        "width": 768,
+        "height": 144,
+        "color": 3
       }
     }
   ],
