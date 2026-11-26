@@ -1,0 +1,965 @@
+Postgres 16 is outside the supported range and receives compatibility support only. Upgrade to Postgres 17 or newer.
+Acquiring database migration lock...
+[
+  {
+    "updatedAt": "2026-11-26T08:22:15.547Z",
+    "createdAt": "2026-11-26T07:55:28.417Z",
+    "id": "6DnGt9KB4Gy2esC4",
+    "name": "Run Cumulative 3-Way AP Match in Postgres",
+    "description": "Persists split Goods Receipts and Vendor Invoices in proj06_ap, sums cumulative split deliveries in exact NUMERIC(12,2) SQL against Purchase Orders, classifies EXACT_MATCH / PRICE_VARIANCE / QTY_VARIANCE / MISSING_GR / MISSING_PO, and exports payment-read",
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "73248caa-89ad-4947-9467-f4c5af3c6191",
+        "name": "When Called to Run 3-Way AP Match",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          96
+        ],
+        "parameters": {
+          "inputSource": "workflowInputs",
+          "workflowInputs": {
+            "values": [
+              {
+                "name": "doc_type",
+                "type": "string"
+              },
+              {
+                "name": "base_po_number",
+                "type": "string"
+              },
+              {
+                "name": "split_suffix",
+                "type": "string"
+              },
+              {
+                "name": "full_po_ref",
+                "type": "string"
+              },
+              {
+                "name": "invoice_number",
+                "type": "string"
+              },
+              {
+                "name": "grn_number",
+                "type": "string"
+              },
+              {
+                "name": "vendor_name",
+                "type": "string"
+              },
+              {
+                "name": "vendor_email",
+                "type": "string"
+              },
+              {
+                "name": "sku",
+                "type": "string"
+              },
+              {
+                "name": "quantity",
+                "type": "number"
+              },
+              {
+                "name": "unit_price",
+                "type": "string"
+              },
+              {
+                "name": "total_amount",
+                "type": "string"
+              },
+              {
+                "name": "source_channel",
+                "type": "string"
+              },
+              {
+                "name": "source_filename",
+                "type": "string"
+              },
+              {
+                "name": "minio_object_key",
+                "type": "string"
+              },
+              {
+                "name": "doc_sha256",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "a8f0c019-1bb4-4efb-a331-1dbad566e95e",
+        "name": "Is Goods Receipt Note",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          224,
+          96
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ String($('When Called to Run 3-Way AP Match').item.json.doc_type || '').toUpperCase() }}",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                },
+                "rightValue": "GRN"
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "87bd29a2-a35d-4a01-997b-768a93fd9b2b",
+        "name": "Upsert Split Goods Receipt",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          496,
+          128
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "INSERT INTO proj06_ap.goods_receipts (grn_number, base_po_number, split_suffix, full_po_ref, sku, qty_received, unit_price, received_amount, source_channel, source_filename, minio_object_key, doc_sha256) VALUES ($1, $2, $3, $4, $5, $6::integer, $7::numeric(12,2), ($6::integer * $7::numeric(12,2))::numeric(12,2), $8, $9, $10, $11) ON CONFLICT (grn_number) DO UPDATE SET qty_received = EXCLUDED.qty_received, unit_price = EXCLUDED.unit_price, received_amount = EXCLUDED.received_amount, source_channel = EXCLUDED.source_channel, source_filename = EXCLUDED.source_filename, minio_object_key = COALESCE(NULLIF(EXCLUDED.minio_object_key, ''), proj06_ap.goods_receipts.minio_object_key), doc_sha256 = COALESCE(NULLIF(EXCLUDED.doc_sha256, ''), proj06_ap.goods_receipts.doc_sha256), received_at = NOW() RETURNING id, grn_number, base_po_number, split_suffix, full_po_ref, sku, qty_received, to_char(unit_price, 'FM999999990.00') AS unit_price_str, to_char(received_amount, 'FM999999990.00') AS received_amount_str",
+          "options": {
+            "queryReplacement": "={{ [$('When Called to Run 3-Way AP Match').item.json.grn_number || ('GRN-' + $('When Called to Run 3-Way AP Match').item.json.full_po_ref), $('When Called to Run 3-Way AP Match').item.json.base_po_number, $('When Called to Run 3-Way AP Match').item.json.split_suffix || '', $('When Called to Run 3-Way AP Match').item.json.full_po_ref || $('When Called to Run 3-Way AP Match').item.json.base_po_number, $('When Called to Run 3-Way AP Match').item.json.sku || 'UNKNOWN', Number($('When Called to Run 3-Way AP Match').item.json.quantity || 0), String($('When Called to Run 3-Way AP Match').item.json.unit_price || '0.00'), $('When Called to Run 3-Way AP Match').item.json.source_channel || 'webhook', $('When Called to Run 3-Way AP Match').item.json.source_filename || '', $('When Called to Run 3-Way AP Match').item.json.minio_object_key || '', $('When Called to Run 3-Way AP Match').item.json.doc_sha256 || ''] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        }
+      },
+      {
+        "id": "d3ea8f86-378b-4558-9fa9-cbea586fc265",
+        "name": "Accumulate Split Shipment Ledger",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          720,
+          128
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "WITH agg AS (SELECT base_po_number, sku, COALESCE(SUM(qty_received), 0)::integer AS cumulative_qty_received, COALESCE(SUM(received_amount), 0.00)::numeric(12,2) AS cumulative_received_amount, COUNT(*)::integer AS split_count, COALESCE(jsonb_agg(full_po_ref ORDER BY full_po_ref), '[]'::jsonb) AS split_refs FROM proj06_ap.goods_receipts WHERE base_po_number = $1 AND sku = $2 GROUP BY base_po_number, sku), po AS (SELECT po_number, sku, qty_ordered, unit_price, total_amount FROM proj06_ap.purchase_orders WHERE po_number = $1 LIMIT 1), upd_po AS (UPDATE proj06_ap.purchase_orders p SET status = CASE WHEN a.cumulative_qty_received >= p.qty_ordered THEN 'fully_received' ELSE 'partially_received' END, updated_at = NOW() FROM agg a WHERE p.po_number = a.base_po_number RETURNING p.po_number) INSERT INTO proj06_ap.split_shipment_ledger (base_po_number, sku, qty_ordered, cumulative_qty_received, po_unit_price, po_total_amount, cumulative_received_amount, split_count, split_refs, match_status, updated_at) SELECT a.base_po_number, a.sku, COALESCE(po.qty_ordered, 0), a.cumulative_qty_received, COALESCE(po.unit_price, 0.00)::numeric(12,2), COALESCE(po.total_amount, 0.00)::numeric(12,2), a.cumulative_received_amount, a.split_count, a.split_refs, CASE WHEN po.po_number IS NULL THEN 'MISSING_PO' WHEN a.cumulative_qty_received >= po.qty_ordered THEN 'READY_FOR_INVOICE' ELSE 'PARTIAL_RECEIPT' END, NOW() FROM agg a LEFT JOIN po ON po.po_number = a.base_po_number ON CONFLICT (base_po_number, sku) DO UPDATE SET qty_ordered = EXCLUDED.qty_ordered, cumulative_qty_received = EXCLUDED.cumulative_qty_received, po_unit_price = EXCLUDED.po_unit_price, po_total_amount = EXCLUDED.po_total_amount, cumulative_received_amount = EXCLUDED.cumulative_received_amount, split_count = EXCLUDED.split_count, split_refs = EXCLUDED.split_refs, match_status = EXCLUDED.match_status, updated_at = NOW() RETURNING base_po_number, sku, qty_ordered, cumulative_qty_received, to_char(po_unit_price, 'FM999999990.00') AS po_unit_price_str, to_char(cumulative_received_amount, 'FM999999990.00') AS cumulative_received_amount_str, split_count, split_refs, match_status",
+          "options": {
+            "queryReplacement": "={{ [$('Upsert Split Goods Receipt').item.json.base_po_number, $('Upsert Split Goods Receipt').item.json.sku] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        }
+      },
+      {
+        "id": "85e4f53c-a7a1-48d9-ae2d-8965ca60e480",
+        "name": "Return GRN Ledger Update",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          944,
+          128
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "ok",
+                "name": "ok",
+                "value": "={{ true }}",
+                "type": "boolean"
+              },
+              {
+                "id": "dt",
+                "name": "doc_type",
+                "value": "GRN",
+                "type": "string"
+              },
+              {
+                "id": "grn",
+                "name": "grn_number",
+                "value": "={{ $('Upsert Split Goods Receipt').item.json.grn_number }}",
+                "type": "string"
+              },
+              {
+                "id": "po",
+                "name": "base_po_number",
+                "value": "={{ $('Accumulate Split Shipment Ledger').item.json.base_po_number }}",
+                "type": "string"
+              },
+              {
+                "id": "suf",
+                "name": "split_suffix",
+                "value": "={{ $('Upsert Split Goods Receipt').item.json.split_suffix }}",
+                "type": "string"
+              },
+              {
+                "id": "ref",
+                "name": "full_po_ref",
+                "value": "={{ $('Upsert Split Goods Receipt').item.json.full_po_ref }}",
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "name": "sku",
+                "value": "={{ $('Accumulate Split Shipment Ledger').item.json.sku }}",
+                "type": "string"
+              },
+              {
+                "id": "qrec",
+                "name": "qty_received_this_split",
+                "value": "={{ $('Upsert Split Goods Receipt').item.json.qty_received }}",
+                "type": "number"
+              },
+              {
+                "id": "qord",
+                "name": "qty_ordered",
+                "value": "={{ $('Accumulate Split Shipment Ledger').item.json.qty_ordered }}",
+                "type": "number"
+              },
+              {
+                "id": "qcum",
+                "name": "cumulative_qty_received",
+                "value": "={{ $('Accumulate Split Shipment Ledger').item.json.cumulative_qty_received }}",
+                "type": "number"
+              },
+              {
+                "id": "scnt",
+                "name": "split_count",
+                "value": "={{ $('Accumulate Split Shipment Ledger').item.json.split_count }}",
+                "type": "number"
+              },
+              {
+                "id": "srefs",
+                "name": "split_refs",
+                "value": "={{ $('Accumulate Split Shipment Ledger').item.json.split_refs }}",
+                "type": "array"
+              },
+              {
+                "id": "mstat",
+                "name": "match_status",
+                "value": "={{ $('Accumulate Split Shipment Ledger').item.json.match_status }}",
+                "type": "string"
+              },
+              {
+                "id": "exreq",
+                "name": "exception_required",
+                "value": "={{ false }}",
+                "type": "boolean"
+              },
+              {
+                "id": "mex",
+                "name": "matcher_execution_id",
+                "value": "={{ String($execution.id) }}",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "c4f5b704-e579-455e-b379-9378f6813170",
+        "name": "Upsert Vendor Invoice Record",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          496,
+          320
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "INSERT INTO proj06_ap.vendor_invoices (invoice_number, base_po_number, split_suffix, vendor_name, vendor_email, sku, qty_invoiced, unit_price, total_amount, source_channel, source_filename, minio_object_key, doc_sha256, match_status, payment_status) VALUES ($1, $2, $3, $4, $5, $6, $7::integer, $8::numeric(12,2), $9::numeric(12,2), $10, $11, $12, $13, 'PENDING', 'unpaid') ON CONFLICT (invoice_number) DO UPDATE SET base_po_number = EXCLUDED.base_po_number, vendor_name = EXCLUDED.vendor_name, vendor_email = EXCLUDED.vendor_email, sku = EXCLUDED.sku, qty_invoiced = EXCLUDED.qty_invoiced, unit_price = EXCLUDED.unit_price, total_amount = EXCLUDED.total_amount, source_channel = EXCLUDED.source_channel, source_filename = EXCLUDED.source_filename, minio_object_key = COALESCE(NULLIF(EXCLUDED.minio_object_key, ''), proj06_ap.vendor_invoices.minio_object_key), doc_sha256 = COALESCE(NULLIF(EXCLUDED.doc_sha256, ''), proj06_ap.vendor_invoices.doc_sha256), updated_at = NOW() RETURNING id, invoice_number, base_po_number, sku, qty_invoiced, to_char(unit_price, 'FM999999990.00') AS unit_price_str, to_char(total_amount, 'FM999999990.00') AS total_amount_str",
+          "options": {
+            "queryReplacement": "={{ [$('When Called to Run 3-Way AP Match').item.json.invoice_number, $('When Called to Run 3-Way AP Match').item.json.base_po_number, $('When Called to Run 3-Way AP Match').item.json.split_suffix || '', $('When Called to Run 3-Way AP Match').item.json.vendor_name || 'Unknown Vendor', $('When Called to Run 3-Way AP Match').item.json.vendor_email || 'vendor-ar@local.test', $('When Called to Run 3-Way AP Match').item.json.sku || 'UNKNOWN', Number($('When Called to Run 3-Way AP Match').item.json.quantity || 0), String($('When Called to Run 3-Way AP Match').item.json.unit_price || '0.00'), String($('When Called to Run 3-Way AP Match').item.json.total_amount || '0.00'), $('When Called to Run 3-Way AP Match').item.json.source_channel || 'webhook', $('When Called to Run 3-Way AP Match').item.json.source_filename || '', $('When Called to Run 3-Way AP Match').item.json.minio_object_key || '', $('When Called to Run 3-Way AP Match').item.json.doc_sha256 || ''] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        }
+      },
+      {
+        "id": "11197605-df60-40af-b42d-f2c27dbf760b",
+        "name": "Execute Cumulative 3-Way Match SQL",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          720,
+          320
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "WITH po AS (SELECT po_number, vendor_name, vendor_email, sku, qty_ordered, unit_price, total_amount FROM proj06_ap.purchase_orders WHERE po_number = $2 LIMIT 1), grn AS (SELECT COALESCE(SUM(qty_received), 0)::integer AS cumulative_qty_received, COALESCE(SUM(received_amount), 0.00)::numeric(12,2) AS cumulative_received_amount, COUNT(*)::integer AS split_count, COALESCE(jsonb_agg(full_po_ref ORDER BY full_po_ref), '[]'::jsonb) AS split_refs FROM proj06_ap.goods_receipts WHERE base_po_number = $2), calc AS (SELECT $1::varchar AS invoice_number, $2::varchar AS base_po_number, COALESCE(NULLIF($3, 'UNKNOWN'), po.sku, 'UNKNOWN')::varchar AS sku, COALESCE(po.vendor_name, NULLIF($7, ''), 'Unknown Vendor')::varchar AS vendor_name, COALESCE(po.vendor_email, NULLIF($8, ''), 'vendor-ar@local.test')::varchar AS vendor_email, COALESCE(po.qty_ordered, 0)::integer AS qty_ordered, g.cumulative_qty_received, $4::integer AS qty_invoiced, COALESCE(po.unit_price, 0.00)::numeric(12,2) AS po_unit_price, $5::numeric(12,2) AS invoiced_unit_price, COALESCE(po.total_amount, 0.00)::numeric(12,2) AS po_total_amount, g.cumulative_received_amount, $6::numeric(12,2) AS invoiced_total_amount, g.split_count, g.split_refs, CASE WHEN po.po_number IS NULL THEN 'MISSING_PO' WHEN g.cumulative_qty_received = 0 THEN 'MISSING_GR' WHEN $5::numeric(12,2) <> po.unit_price THEN 'PRICE_VARIANCE' WHEN $4::integer <> g.cumulative_qty_received OR $4::integer <> po.qty_ordered THEN 'QTY_VARIANCE' WHEN $6::numeric(12,2) <> po.total_amount THEN 'PRICE_VARIANCE' ELSE 'EXACT_MATCH' END AS match_status, CASE WHEN po.po_number IS NULL THEN $5::numeric(12,2) ELSE ($5::numeric(12,2) - po.unit_price)::numeric(12,2) END AS price_variance, CASE WHEN po.po_number IS NULL THEN $4::integer ELSE ($4::integer - g.cumulative_qty_received)::integer END AS qty_variance, CASE WHEN po.po_number IS NULL THEN $6::numeric(12,2) WHEN g.cumulative_qty_received = 0 THEN $6::numeric(12,2) WHEN $5::numeric(12,2) <> po.unit_price THEN ($6::numeric(12,2) - ($4::integer * po.unit_price)::numeric(12,2))::numeric(12,2) WHEN $4::integer <> g.cumulative_qty_received THEN ($6::numeric(12,2) - (g.cumulative_qty_received * po.unit_price)::numeric(12,2))::numeric(12,2) ELSE ($6::numeric(12,2) - po.total_amount)::numeric(12,2) END AS total_variance FROM grn g LEFT JOIN po ON TRUE), upd_inv AS (UPDATE proj06_ap.vendor_invoices v SET match_status = c.match_status, payment_status = CASE WHEN c.match_status = 'EXACT_MATCH' THEN 'approved_for_payment' WHEN c.match_status = 'MISSING_PO' THEN 'disputed' ELSE 'hold_payment' END, price_variance = c.price_variance, total_variance = c.total_variance, qty_variance = c.qty_variance, matched_at = NOW(), updated_at = NOW() FROM calc c WHERE v.invoice_number = c.invoice_number RETURNING v.id AS invoice_id, v.payment_status), ups_led AS (INSERT INTO proj06_ap.split_shipment_ledger (base_po_number, sku, qty_ordered, cumulative_qty_received, qty_invoiced, po_unit_price, invoiced_unit_price, po_total_amount, cumulative_received_amount, invoiced_total_amount, price_variance, total_variance, qty_variance, split_count, split_refs, latest_invoice_number, match_status, updated_at) SELECT c.base_po_number, c.sku, c.qty_ordered, c.cumulative_qty_received, c.qty_invoiced, c.po_unit_price, c.invoiced_unit_price, c.po_total_amount, c.cumulative_received_amount, c.invoiced_total_amount, c.price_variance, c.total_variance, c.qty_variance, c.split_count, c.split_refs, c.invoice_number, c.match_status, NOW() FROM calc c ON CONFLICT (base_po_number, sku) DO UPDATE SET qty_ordered = EXCLUDED.qty_ordered, cumulative_qty_received = EXCLUDED.cumulative_qty_received, qty_invoiced = EXCLUDED.qty_invoiced, po_unit_price = EXCLUDED.po_unit_price, invoiced_unit_price = EXCLUDED.invoiced_unit_price, po_total_amount = EXCLUDED.po_total_amount, cumulative_received_amount = EXCLUDED.cumulative_received_amount, invoiced_total_amount = EXCLUDED.invoiced_total_amount, price_variance = EXCLUDED.price_variance, total_variance = EXCLUDED.total_variance, qty_variance = EXCLUDED.qty_variance, split_count = EXCLUDED.split_count, split_refs = EXCLUDED.split_refs, latest_invoice_number = EXCLUDED.latest_invoice_number, match_status = EXCLUDED.match_status, updated_at = NOW() RETURNING id AS ledger_id) SELECT c.invoice_number, c.base_po_number, c.sku, c.vendor_name, c.vendor_email, c.qty_ordered, c.cumulative_qty_received, c.qty_invoiced, c.qty_variance, c.split_count, c.split_refs, c.match_status, COALESCE(ui.payment_status, 'unpaid') AS payment_status, to_char(c.po_unit_price, 'FM999999990.00') AS po_unit_price_str, to_char(c.invoiced_unit_price, 'FM999999990.00') AS invoiced_unit_price_str, to_char(c.po_total_amount, 'FM999999990.00') AS po_total_str, to_char(c.invoiced_total_amount, 'FM999999990.00') AS invoiced_total_str, to_char(c.price_variance, 'FM999999990.00') AS price_variance_str, to_char(c.total_variance, 'FM999999990.00') AS total_variance_str FROM calc c LEFT JOIN upd_inv ui ON TRUE LEFT JOIN ups_led ul ON TRUE",
+          "options": {
+            "queryReplacement": "={{ [$('When Called to Run 3-Way AP Match').item.json.invoice_number, $('When Called to Run 3-Way AP Match').item.json.base_po_number, $('When Called to Run 3-Way AP Match').item.json.sku || 'UNKNOWN', Number($('When Called to Run 3-Way AP Match').item.json.quantity || 0), String($('When Called to Run 3-Way AP Match').item.json.unit_price || '0.00'), String($('When Called to Run 3-Way AP Match').item.json.total_amount || '0.00'), $('When Called to Run 3-Way AP Match').item.json.vendor_name || 'Unknown Vendor', $('When Called to Run 3-Way AP Match').item.json.vendor_email || 'vendor-ar@local.test'] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        }
+      },
+      {
+        "id": "1057c195-f44e-4969-9d10-64984763033a",
+        "name": "Is Exact 3-Way Match",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          976,
+          192
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.match_status }}",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                },
+                "rightValue": "EXACT_MATCH"
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "e49a7e7a-e6ce-4d9c-aa6b-f4449537fb62",
+        "name": "Export Payment Batch JSON to MinIO",
+        "type": "n8n-nodes-base.s3",
+        "typeVersion": 1,
+        "position": [
+          1248,
+          224
+        ],
+        "parameters": {
+          "resource": "file",
+          "operation": "upload",
+          "bucketName": "ap-docs",
+          "binaryData": false,
+          "fileName": "={{ 'payment-batches/batch_' + $('Execute Cumulative 3-Way Match SQL').item.json.invoice_number + '.json' }}",
+          "fileContent": "={{ JSON.stringify({ batch_type: 'AP_PAYMENT_READY_V1', approved_at: $now.toISO(), invoice_number: $('Execute Cumulative 3-Way Match SQL').item.json.invoice_number, base_po_number: $('Execute Cumulative 3-Way Match SQL').item.json.base_po_number, vendor_name: $('Execute Cumulative 3-Way Match SQL').item.json.vendor_name, sku: $('Execute Cumulative 3-Way Match SQL').item.json.sku, qty_ordered: $('Execute Cumulative 3-Way Match SQL').item.json.qty_ordered, cumulative_qty_received: $('Execute Cumulative 3-Way Match SQL').item.json.cumulative_qty_received, qty_invoiced: $('Execute Cumulative 3-Way Match SQL').item.json.qty_invoiced, split_count: $('Execute Cumulative 3-Way Match SQL').item.json.split_count, split_refs: $('Execute Cumulative 3-Way Match SQL').item.json.split_refs, unit_price: $('Execute Cumulative 3-Way Match SQL').item.json.po_unit_price_str, total_amount: $('Execute Cumulative 3-Way Match SQL').item.json.invoiced_total_str, price_variance: '0.00', total_variance: '0.00', currency: 'USD' }, null, 2) }}"
+        },
+        "credentials": {
+          "s3": {
+            "id": "cred_shared_minio_s3_01",
+            "name": "Shared MinIO S3"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 1000,
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "6f3653bf-d12f-470d-8687-3aa971302b7d",
+        "name": "Record Payment Batch Key and Close PO",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          1472,
+          224
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "WITH upd_inv AS (UPDATE proj06_ap.vendor_invoices SET payment_batch_key = $2, updated_at = NOW() WHERE invoice_number = $1 RETURNING invoice_number, payment_batch_key), upd_po AS (UPDATE proj06_ap.purchase_orders SET status = 'matched', updated_at = NOW() WHERE po_number = $3 RETURNING po_number, status) SELECT ui.invoice_number, ui.payment_batch_key, up.status AS po_status FROM upd_inv ui LEFT JOIN upd_po up ON TRUE",
+          "options": {
+            "queryReplacement": "={{ [$('Execute Cumulative 3-Way Match SQL').item.json.invoice_number, 'payment-batches/batch_' + $('Execute Cumulative 3-Way Match SQL').item.json.invoice_number + '.json', $('Execute Cumulative 3-Way Match SQL').item.json.base_po_number] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        }
+      },
+      {
+        "id": "c79c1e45-a255-463c-bdf7-ad32c1ce88f5",
+        "name": "Notify Exact Match Approved",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          1696,
+          224
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p06' }}",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ event: 'ap_exact_match_approved', project: 'proj06_ap', invoice_number: $('Execute Cumulative 3-Way Match SQL').item.json.invoice_number, base_po_number: $('Execute Cumulative 3-Way Match SQL').item.json.base_po_number, sku: $('Execute Cumulative 3-Way Match SQL').item.json.sku, qty_ordered: $('Execute Cumulative 3-Way Match SQL').item.json.qty_ordered, cumulative_qty_received: $('Execute Cumulative 3-Way Match SQL').item.json.cumulative_qty_received, qty_invoiced: $('Execute Cumulative 3-Way Match SQL').item.json.qty_invoiced, split_count: $('Execute Cumulative 3-Way Match SQL').item.json.split_count, split_refs: $('Execute Cumulative 3-Way Match SQL').item.json.split_refs, total_amount: $('Execute Cumulative 3-Way Match SQL').item.json.invoiced_total_str, price_variance: '0.00', total_variance: '0.00', payment_status: 'approved_for_payment', payment_batch_key: $('Record Payment Batch Key and Close PO').item.json.payment_batch_key, matcher_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+          "options": {
+            "timeout": 6000
+          }
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "0e505cd2-c18c-41eb-b592-978943d55056",
+        "name": "Return Exact Match Result",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1920,
+          224
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "ok",
+                "name": "ok",
+                "value": "={{ true }}",
+                "type": "boolean"
+              },
+              {
+                "id": "dt",
+                "name": "doc_type",
+                "value": "INVOICE",
+                "type": "string"
+              },
+              {
+                "id": "ms",
+                "name": "match_status",
+                "value": "EXACT_MATCH",
+                "type": "string"
+              },
+              {
+                "id": "ps",
+                "name": "payment_status",
+                "value": "approved_for_payment",
+                "type": "string"
+              },
+              {
+                "id": "exr",
+                "name": "exception_required",
+                "value": "={{ false }}",
+                "type": "boolean"
+              },
+              {
+                "id": "inv",
+                "name": "invoice_number",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.invoice_number }}",
+                "type": "string"
+              },
+              {
+                "id": "po",
+                "name": "base_po_number",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.base_po_number }}",
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "name": "sku",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.sku }}",
+                "type": "string"
+              },
+              {
+                "id": "vn",
+                "name": "vendor_name",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.vendor_name }}",
+                "type": "string"
+              },
+              {
+                "id": "ve",
+                "name": "vendor_email",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.vendor_email }}",
+                "type": "string"
+              },
+              {
+                "id": "qo",
+                "name": "qty_ordered",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.qty_ordered }}",
+                "type": "number"
+              },
+              {
+                "id": "qr",
+                "name": "cumulative_qty_received",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.cumulative_qty_received }}",
+                "type": "number"
+              },
+              {
+                "id": "qi",
+                "name": "qty_invoiced",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.qty_invoiced }}",
+                "type": "number"
+              },
+              {
+                "id": "qv",
+                "name": "qty_variance",
+                "value": "={{ 0 }}",
+                "type": "number"
+              },
+              {
+                "id": "sc",
+                "name": "split_count",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.split_count }}",
+                "type": "number"
+              },
+              {
+                "id": "sr",
+                "name": "split_refs",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.split_refs }}",
+                "type": "array"
+              },
+              {
+                "id": "pup",
+                "name": "po_unit_price",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.po_unit_price_str }}",
+                "type": "string"
+              },
+              {
+                "id": "iup",
+                "name": "invoiced_unit_price",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.invoiced_unit_price_str }}",
+                "type": "string"
+              },
+              {
+                "id": "pv",
+                "name": "price_variance",
+                "value": "0.00",
+                "type": "string"
+              },
+              {
+                "id": "tv",
+                "name": "total_variance",
+                "value": "0.00",
+                "type": "string"
+              },
+              {
+                "id": "tot",
+                "name": "invoiced_total",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.invoiced_total_str }}",
+                "type": "string"
+              },
+              {
+                "id": "pbk",
+                "name": "payment_batch_key",
+                "value": "={{ $('Record Payment Batch Key and Close PO').item.json.payment_batch_key }}",
+                "type": "string"
+              },
+              {
+                "id": "mex",
+                "name": "matcher_execution_id",
+                "value": "={{ String($execution.id) }}",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "2d66c6b1-b190-4be1-9422-c07788edf732",
+        "name": "Return Exception Match Result",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1360,
+          288
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "ok",
+                "name": "ok",
+                "value": "={{ true }}",
+                "type": "boolean"
+              },
+              {
+                "id": "dt",
+                "name": "doc_type",
+                "value": "INVOICE",
+                "type": "string"
+              },
+              {
+                "id": "ms",
+                "name": "match_status",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.match_status }}",
+                "type": "string"
+              },
+              {
+                "id": "ps",
+                "name": "payment_status",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.payment_status }}",
+                "type": "string"
+              },
+              {
+                "id": "exr",
+                "name": "exception_required",
+                "value": "={{ true }}",
+                "type": "boolean"
+              },
+              {
+                "id": "inv",
+                "name": "invoice_number",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.invoice_number }}",
+                "type": "string"
+              },
+              {
+                "id": "po",
+                "name": "base_po_number",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.base_po_number }}",
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "name": "sku",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.sku }}",
+                "type": "string"
+              },
+              {
+                "id": "vn",
+                "name": "vendor_name",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.vendor_name }}",
+                "type": "string"
+              },
+              {
+                "id": "ve",
+                "name": "vendor_email",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.vendor_email }}",
+                "type": "string"
+              },
+              {
+                "id": "qo",
+                "name": "qty_ordered",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.qty_ordered }}",
+                "type": "number"
+              },
+              {
+                "id": "qr",
+                "name": "cumulative_qty_received",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.cumulative_qty_received }}",
+                "type": "number"
+              },
+              {
+                "id": "qi",
+                "name": "qty_invoiced",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.qty_invoiced }}",
+                "type": "number"
+              },
+              {
+                "id": "qv",
+                "name": "qty_variance",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.qty_variance }}",
+                "type": "number"
+              },
+              {
+                "id": "sc",
+                "name": "split_count",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.split_count }}",
+                "type": "number"
+              },
+              {
+                "id": "sr",
+                "name": "split_refs",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.split_refs }}",
+                "type": "array"
+              },
+              {
+                "id": "pup",
+                "name": "po_unit_price",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.po_unit_price_str }}",
+                "type": "string"
+              },
+              {
+                "id": "iup",
+                "name": "invoiced_unit_price",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.invoiced_unit_price_str }}",
+                "type": "string"
+              },
+              {
+                "id": "pv",
+                "name": "price_variance",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.price_variance_str }}",
+                "type": "string"
+              },
+              {
+                "id": "tv",
+                "name": "total_variance",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.total_variance_str }}",
+                "type": "string"
+              },
+              {
+                "id": "tot",
+                "name": "invoiced_total",
+                "value": "={{ $('Execute Cumulative 3-Way Match SQL').item.json.invoiced_total_str }}",
+                "type": "string"
+              },
+              {
+                "id": "pbk",
+                "name": "payment_batch_key",
+                "value": "",
+                "type": "string"
+              },
+              {
+                "id": "mex",
+                "name": "matcher_execution_id",
+                "value": "={{ String($execution.id) }}",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "connections": {
+      "When Called to Run 3-Way AP Match": {
+        "main": [
+          [
+            {
+              "node": "Is Goods Receipt Note",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Goods Receipt Note": {
+        "main": [
+          [
+            {
+              "node": "Upsert Split Goods Receipt",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Upsert Vendor Invoice Record",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Upsert Split Goods Receipt": {
+        "main": [
+          [
+            {
+              "node": "Accumulate Split Shipment Ledger",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Accumulate Split Shipment Ledger": {
+        "main": [
+          [
+            {
+              "node": "Return GRN Ledger Update",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Upsert Vendor Invoice Record": {
+        "main": [
+          [
+            {
+              "node": "Execute Cumulative 3-Way Match SQL",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Execute Cumulative 3-Way Match SQL": {
+        "main": [
+          [
+            {
+              "node": "Is Exact 3-Way Match",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Exact 3-Way Match": {
+        "main": [
+          [
+            {
+              "node": "Export Payment Batch JSON to MinIO",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Return Exception Match Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Export Payment Batch JSON to MinIO": {
+        "main": [
+          [
+            {
+              "node": "Record Payment Batch Key and Close PO",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Record Payment Batch Key and Close PO": {
+        "main": [
+          [
+            {
+              "node": "Notify Exact Match Approved",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Notify Exact Match Approved": {
+        "main": [
+          [
+            {
+              "node": "Return Exact Match Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "availableInMCP": true,
+      "errorWorkflow": "KG2YXlPDdU2ZpwsJ"
+    },
+    "staticData": null,
+    "meta": {
+      "aiBuilderAssisted": true,
+      "builderVariant": "mcp"
+    },
+    "nodeGroups": [
+      {
+        "id": "4b6a2143-5ed1-4efd-9774-160873c74511",
+        "name": "Accumulate Split GRN",
+        "nodeIds": [
+          "87bd29a2-a35d-4a01-997b-768a93fd9b2b",
+          "d3ea8f86-378b-4558-9fa9-cbea586fc265",
+          "85e4f53c-a7a1-48d9-ae2d-8965ca60e480"
+        ],
+        "description": "Persists partial/split Goods Receipts and recomputes cumulative received totals in proj06_ap.split_shipment_ledger."
+      },
+      {
+        "id": "a4f8bf1b-a299-4015-9dae-8adaf19e06d4",
+        "name": "Exact NUMERIC 3-Way Match",
+        "nodeIds": [
+          "c4f5b704-e579-455e-b379-9378f6813170",
+          "11197605-df60-40af-b42d-f2c27dbf760b"
+        ],
+        "description": "Persists vendor invoice and executes exact NUMERIC(12,2) cumulative 3-way match in PostgreSQL."
+      },
+      {
+        "id": "b9b5c04e-59d7-46c6-ad50-a3b3a5220060",
+        "name": "Export Approved Payment Batch",
+        "nodeIds": [
+          "e49a7e7a-e6ce-4d9c-aa6b-f4449537fb62",
+          "6f3653bf-d12f-470d-8687-3aa971302b7d",
+          "c79c1e45-a255-463c-bdf7-ad32c1ce88f5",
+          "0e505cd2-c18c-41eb-b592-978943d55056"
+        ],
+        "description": "Exports payment-ready JSON batch to MinIO ap-docs, marks PO matched, and alerts notification sink."
+      }
+    ],
+    "pinData": null,
+    "versionId": "92ad70b5-f56e-4cf4-9148-ca861dafb7e0",
+    "activeVersionId": "92ad70b5-f56e-4cf4-9148-ca861dafb7e0",
+    "versionCounter": 2,
+    "triggerCount": 0,
+    "sourceWorkflowId": null,
+    "tags": [
+      {
+        "updatedAt": "2026-11-26T04:00:15.445Z",
+        "createdAt": "2026-11-26T04:00:15.445Z",
+        "id": "xPDPA8oc8k6z2tyT",
+        "name": "subworkflow"
+      },
+      {
+        "updatedAt": "2026-11-26T08:19:21.047Z",
+        "createdAt": "2026-11-26T08:19:21.047Z",
+        "id": "kaiMx7xa6Vpu6mfG",
+        "name": "proj06"
+      },
+      {
+        "updatedAt": "2026-11-26T08:19:21.059Z",
+        "createdAt": "2026-11-26T08:19:21.059Z",
+        "id": "YiSHvwXlcJMWoJVU",
+        "name": "ap-matching"
+      },
+      {
+        "updatedAt": "2026-11-26T08:22:15.519Z",
+        "createdAt": "2026-11-26T08:22:15.519Z",
+        "id": "zmE14fHdmV7DOd1b",
+        "name": "3way-matcher"
+      }
+    ],
+    "shared": [
+      {
+        "updatedAt": "2026-11-26T07:55:28.417Z",
+        "createdAt": "2026-11-26T07:55:28.417Z",
+        "role": "workflow:owner",
+        "workflowId": "6DnGt9KB4Gy2esC4",
+        "projectId": "xijPJHRZH6z7wTq3",
+        "project": {
+          "updatedAt": "2026-11-26T02:47:41.107Z",
+          "createdAt": "2026-11-26T02:19:55.645Z",
+          "id": "xijPJHRZH6z7wTq3",
+          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": "Initial version",
+      "description": "Created with 13 nodes: When Called to Run 3-Way AP Match, Is Goods Receipt Note, Upsert Split Goods Receipt, Accumulate Split Shipment Ledger, Return GRN Ledger Update and 8 more"
+    }
+  }
+]

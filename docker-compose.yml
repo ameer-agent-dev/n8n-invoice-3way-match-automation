@@ -1,0 +1,145 @@
+# ==============================================================================
+# Project 06: Split-Shipment 3-Way AP Matching & Cross-Department Exception Router
+#
+# In the portfolio workspace, all infrastructure services (n8n, PostgreSQL 16,
+# MinIO, Gotenberg, Mailpit, GreenMail IMAP, doc-parser, mock-sink) run once
+# in `../shared-infra/docker-compose.yml` on the external `n8n_shared_infra`
+# network — Project 06 requires ZERO additional sidecar containers.
+#
+# Use `--profile standalone` to boot a complete self-contained $0/month stack
+# outside the shared portfolio environment (pinned version tags only).
+# ==============================================================================
+
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    profiles: ["standalone"]
+    container_name: p06-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-n8n_portfolio}
+      POSTGRES_USER: ${POSTGRES_USER:-n8n_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-postgres-password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - p06_pgdata:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./sql/seed_test_data.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-n8n_admin} -d ${POSTGRES_DB:-n8n_portfolio}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - n8n_shared_infra
+
+  minio:
+    image: coollabsio/minio:RELEASE.2025-10-15T17-29-55Z
+    profiles: ["standalone"]
+    container_name: p06-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-local-minio-password}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - p06_minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - n8n_shared_infra
+
+  gotenberg:
+    image: gotenberg/gotenberg:8.17.3
+    profiles: ["standalone"]
+    container_name: p06-gotenberg
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - n8n_shared_infra
+
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    profiles: ["standalone"]
+    container_name: p06-mailpit
+    restart: unless-stopped
+    environment:
+      MP_SMTP_RELAY_ALL: "true"
+      MP_SMTP_RELAY_HOST: greenmail
+      MP_SMTP_RELAY_PORT: "3025"
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - n8n_shared_infra
+
+  greenmail:
+    image: greenmail/standalone:2.1.15
+    profiles: ["standalone"]
+    container_name: p06-greenmail
+    restart: unless-stopped
+    environment:
+      GREENMAIL_OPTS: "-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=ap@local.test:localpass123"
+    ports:
+      - "1143:3143"
+    networks:
+      - n8n_shared_infra
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.49.6
+    profiles: ["standalone"]
+    container_name: p06-n8n
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: "5678"
+      WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-UTC}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-change-me-32-char-random-encryption-key}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      SHARED_GOTENBERG_URL: ${SHARED_GOTENBERG_URL:-http://gotenberg:3000}
+      SHARED_DOC_PARSER_URL: ${SHARED_DOC_PARSER_URL:-http://doc-parser:8001}
+      SHARED_MINIO_URL: ${SHARED_MINIO_URL:-http://minio:9000}
+      SHARED_MAILPIT_API_URL: ${SHARED_MAILPIT_API_URL:-http://mailpit:8025}
+      SHARED_MOCK_SINK_URL: ${SHARED_MOCK_SINK_URL:-http://mock-sink:8091}
+    ports:
+      - "5678:5678"
+    volumes:
+      - p06_n8n_data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:5678/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks:
+      - n8n_shared_infra
+
+volumes:
+  p06_pgdata:
+  p06_minio_data:
+  p06_n8n_data:
+
+networks:
+  n8n_shared_infra:
+    external: true

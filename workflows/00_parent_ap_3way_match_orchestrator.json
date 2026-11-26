@@ -1,0 +1,2645 @@
+Postgres 16 is outside the supported range and receives compatibility support only. Upgrade to Postgres 17 or newer.
+Acquiring database migration lock...
+[
+  {
+    "updatedAt": "2026-11-26T08:22:17.110Z",
+    "createdAt": "2026-11-26T08:21:47.725Z",
+    "id": "fAWxi4yBa7UgCxVJ",
+    "name": "Orchestrate Split-Shipment 3-Way AP Matching",
+    "description": "Polls GreenMail IMAP ap@local.test for emailed vendor invoice PDFs, exposes /webhook/p06/invoice, /webhook/p06/grn, and Receiving n8n Form p06/grn-form, and orchestrates Sub-WFs 1-3 with real linked IDs and Error Trigger routing.",
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "46f66d0e-f73c-487e-a127-624d8b152583",
+        "name": "Watch AP Invoices IMAP Mailbox",
+        "type": "n8n-nodes-base.emailReadImap",
+        "typeVersion": 2.2,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "mailbox": "INBOX",
+          "postProcessAction": "read",
+          "format": "resolved",
+          "dataPropertyAttachmentsPrefixName": "attachment_"
+        },
+        "credentials": {
+          "imap": {
+            "id": "cred_shared_imap_ap",
+            "name": "GreenMail IMAP AP"
+          }
+        }
+      },
+      {
+        "id": "5ba29a4e-f527-4cfd-8dfa-93def2749b39",
+        "name": "Parse IMAP Invoice PDF",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          272,
+          224
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "XruYeIIqBNuCaiPx"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        }
+      },
+      {
+        "id": "12016962-5192-4707-b35f-205a37a9518d",
+        "name": "Is IMAP PDF Parsed",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          496,
+          224
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ Boolean($('Parse IMAP Invoice PDF').item.json.parse_ok) }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "bf734d50-3657-4410-9348-3359d184be86",
+        "name": "Run 3-Way Match (IMAP)",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          720,
+          128
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "6DnGt9KB4Gy2esC4"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "doc_type": "={{ $('Parse IMAP Invoice PDF').item.json.doc_type || 'INVOICE' }}",
+              "base_po_number": "={{ $('Parse IMAP Invoice PDF').item.json.base_po_number || '' }}",
+              "split_suffix": "={{ $('Parse IMAP Invoice PDF').item.json.split_suffix || '' }}",
+              "full_po_ref": "={{ $('Parse IMAP Invoice PDF').item.json.full_po_ref || '' }}",
+              "invoice_number": "={{ $('Parse IMAP Invoice PDF').item.json.invoice_number || '' }}",
+              "grn_number": "={{ $('Parse IMAP Invoice PDF').item.json.grn_number || '' }}",
+              "vendor_name": "={{ $('Parse IMAP Invoice PDF').item.json.vendor_name || 'Unknown Vendor' }}",
+              "vendor_email": "={{ $('Parse IMAP Invoice PDF').item.json.vendor_email || 'vendor-ar@local.test' }}",
+              "sku": "={{ $('Parse IMAP Invoice PDF').item.json.sku || 'UNKNOWN' }}",
+              "quantity": "={{ Number($('Parse IMAP Invoice PDF').item.json.quantity || 0) }}",
+              "unit_price": "={{ String($('Parse IMAP Invoice PDF').item.json.unit_price || '0.00') }}",
+              "total_amount": "={{ String($('Parse IMAP Invoice PDF').item.json.total_amount || '0.00') }}",
+              "source_channel": "imap",
+              "source_filename": "={{ $('Parse IMAP Invoice PDF').item.json.source_filename || '' }}",
+              "minio_object_key": "={{ $('Parse IMAP Invoice PDF').item.json.minio_object_key || '' }}",
+              "doc_sha256": "={{ $('Parse IMAP Invoice PDF').item.json.doc_sha256 || '' }}"
+            },
+            "schema": [
+              {
+                "id": "doc_type",
+                "displayName": "doc_type",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "base_po_number",
+                "displayName": "base_po_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "split_suffix",
+                "displayName": "split_suffix",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "full_po_ref",
+                "displayName": "full_po_ref",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoice_number",
+                "displayName": "invoice_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "grn_number",
+                "displayName": "grn_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_name",
+                "displayName": "vendor_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_email",
+                "displayName": "vendor_email",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "displayName": "sku",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "quantity",
+                "displayName": "quantity",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "unit_price",
+                "displayName": "unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "total_amount",
+                "displayName": "total_amount",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "source_channel",
+                "displayName": "source_channel",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "source_filename",
+                "displayName": "source_filename",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "minio_object_key",
+                "displayName": "minio_object_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "doc_sha256",
+                "displayName": "doc_sha256",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "635c986f-6c4c-45a3-a497-4d384adc4842",
+        "name": "Needs Exception Routing (IMAP)",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          944,
+          128
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ Boolean($('Run 3-Way Match (IMAP)').item.json.exception_required) }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "ed716803-03a0-400a-9cf8-36923c96467e",
+        "name": "Route Exception (IMAP)",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          1168,
+          128
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "KG2YXlPDdU2ZpwsJ"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "exception_type": "={{ $('Run 3-Way Match (IMAP)').item.json.match_status }}",
+              "base_po_number": "={{ $('Run 3-Way Match (IMAP)').item.json.base_po_number || '' }}",
+              "invoice_number": "={{ $('Run 3-Way Match (IMAP)').item.json.invoice_number || '' }}",
+              "sku": "={{ $('Run 3-Way Match (IMAP)').item.json.sku || '' }}",
+              "vendor_name": "={{ $('Run 3-Way Match (IMAP)').item.json.vendor_name || '' }}",
+              "vendor_email": "={{ $('Run 3-Way Match (IMAP)').item.json.vendor_email || 'vendor-ar@local.test' }}",
+              "po_unit_price": "={{ String($('Run 3-Way Match (IMAP)').item.json.po_unit_price || '0.00') }}",
+              "invoiced_unit_price": "={{ String($('Run 3-Way Match (IMAP)').item.json.invoiced_unit_price || '0.00') }}",
+              "price_variance": "={{ String($('Run 3-Way Match (IMAP)').item.json.price_variance || '0.00') }}",
+              "total_variance": "={{ String($('Run 3-Way Match (IMAP)').item.json.total_variance || '0.00') }}",
+              "qty_ordered": "={{ Number($('Run 3-Way Match (IMAP)').item.json.qty_ordered || 0) }}",
+              "cumulative_qty_received": "={{ Number($('Run 3-Way Match (IMAP)').item.json.cumulative_qty_received || 0) }}",
+              "qty_invoiced": "={{ Number($('Run 3-Way Match (IMAP)').item.json.qty_invoiced || 0) }}",
+              "qty_variance": "={{ Number($('Run 3-Way Match (IMAP)').item.json.qty_variance || 0) }}",
+              "source_filename": "={{ $('Parse IMAP Invoice PDF').item.json.source_filename || '' }}",
+              "error_details": ""
+            },
+            "schema": [
+              {
+                "id": "exception_type",
+                "displayName": "exception_type",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "base_po_number",
+                "displayName": "base_po_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoice_number",
+                "displayName": "invoice_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "displayName": "sku",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_name",
+                "displayName": "vendor_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_email",
+                "displayName": "vendor_email",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "po_unit_price",
+                "displayName": "po_unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoiced_unit_price",
+                "displayName": "invoiced_unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "price_variance",
+                "displayName": "price_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "total_variance",
+                "displayName": "total_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "qty_ordered",
+                "displayName": "qty_ordered",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "cumulative_qty_received",
+                "displayName": "cumulative_qty_received",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "qty_invoiced",
+                "displayName": "qty_invoiced",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "qty_variance",
+                "displayName": "qty_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "source_filename",
+                "displayName": "source_filename",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "error_details",
+                "displayName": "error_details",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "2fe2bda5-c935-4512-a5ae-cdb0d4424eaf",
+        "name": "Raise Unparseable IMAP PDF Error",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          720,
+          320
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "const d = $('Parse IMAP Invoice PDF').first().json || {};\nthrow new Error('UNPARSEABLE_PDF: ' + (d.source_filename || 'imap_attachment.pdf') + ' - ' + (d.error_detail || 'Corrupted or unreadable PDF'));"
+        }
+      },
+      {
+        "id": "cdacc04b-7f93-469a-8316-d9886435cc46",
+        "name": "Receive Vendor Invoice Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.2,
+        "position": [
+          0,
+          640
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "p06/invoice",
+          "authentication": "none",
+          "responseMode": "responseNode"
+        },
+        "webhookId": "b1b34a41-3a0b-4acc-84c8-f9b89981be78"
+      },
+      {
+        "id": "8e52f024-7e9f-4d59-bb52-2143bb97d218",
+        "name": "Normalize Invoice Webhook Payload",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          224,
+          640
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "fn",
+                "name": "filename",
+                "value": "={{ String($('Receive Vendor Invoice Webhook').item.json.body?.filename || $('Receive Vendor Invoice Webhook').item.json.body?.fileName || 'invoice.pdf').trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "b64",
+                "name": "pdf_base64",
+                "value": "={{ String($('Receive Vendor Invoice Webhook').item.json.body?.pdf_base64 || $('Receive Vendor Invoice Webhook').item.json.body?.content_base64 || '').trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "ve",
+                "name": "vendor_email",
+                "value": "={{ String($('Receive Vendor Invoice Webhook').item.json.body?.vendor_email || 'vendor-ar@local.test').trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "dh",
+                "name": "doc_hint",
+                "value": "INVOICE",
+                "type": "string"
+              },
+              {
+                "id": "sc",
+                "name": "source_channel",
+                "value": "={{ String($('Receive Vendor Invoice Webhook').item.json.body?.source_channel || 'webhook') }}",
+                "type": "string"
+              },
+              {
+                "id": "ok",
+                "name": "valid",
+                "value": "={{ Boolean(String($('Receive Vendor Invoice Webhook').item.json.body?.pdf_base64 || $('Receive Vendor Invoice Webhook').item.json.body?.content_base64 || '').trim().length > 0) }}",
+                "type": "boolean"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "a9860094-fee8-4eb2-86bf-5cdff0600854",
+        "name": "Is Invoice Request Valid",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          448,
+          640
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ Boolean($('Normalize Invoice Webhook Payload').item.json.valid) }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "9487ae18-8642-42f8-9beb-15f5bc7b3b83",
+        "name": "Parse Webhook Invoice PDF",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          672,
+          544
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "XruYeIIqBNuCaiPx"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "745b05aa-2db9-4a86-a9f8-8780c3a5f4d7",
+        "name": "Is Webhook Invoice Parsed",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          896,
+          464
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ Boolean($('Parse Webhook Invoice PDF').item.json.parse_ok) }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "b40bc876-6761-4b11-b8c4-ef5c4bff8111",
+        "name": "Run 3-Way Match (Invoice Webhook)",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          1280,
+          368
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "6DnGt9KB4Gy2esC4"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "doc_type": "={{ $('Parse Webhook Invoice PDF').item.json.doc_type || 'INVOICE' }}",
+              "base_po_number": "={{ $('Parse Webhook Invoice PDF').item.json.base_po_number }}",
+              "split_suffix": "={{ $('Parse Webhook Invoice PDF').item.json.split_suffix || '' }}",
+              "full_po_ref": "={{ $('Parse Webhook Invoice PDF').item.json.full_po_ref }}",
+              "invoice_number": "={{ $('Parse Webhook Invoice PDF').item.json.invoice_number }}",
+              "grn_number": "={{ $('Parse Webhook Invoice PDF').item.json.grn_number || '' }}",
+              "vendor_name": "={{ $('Parse Webhook Invoice PDF').item.json.vendor_name }}",
+              "vendor_email": "={{ $('Parse Webhook Invoice PDF').item.json.vendor_email }}",
+              "sku": "={{ $('Parse Webhook Invoice PDF').item.json.sku }}",
+              "quantity": "={{ Number($('Parse Webhook Invoice PDF').item.json.quantity || 0) }}",
+              "unit_price": "={{ String($('Parse Webhook Invoice PDF').item.json.unit_price || '0.00') }}",
+              "total_amount": "={{ String($('Parse Webhook Invoice PDF').item.json.total_amount || '0.00') }}",
+              "source_channel": "={{ $('Parse Webhook Invoice PDF').item.json.source_channel || 'webhook' }}",
+              "source_filename": "={{ $('Parse Webhook Invoice PDF').item.json.source_filename }}",
+              "minio_object_key": "={{ $('Parse Webhook Invoice PDF').item.json.minio_object_key }}",
+              "doc_sha256": "={{ $('Parse Webhook Invoice PDF').item.json.doc_sha256 || '' }}"
+            },
+            "schema": [
+              {
+                "id": "doc_type",
+                "displayName": "doc_type",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "base_po_number",
+                "displayName": "base_po_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "split_suffix",
+                "displayName": "split_suffix",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "full_po_ref",
+                "displayName": "full_po_ref",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoice_number",
+                "displayName": "invoice_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "grn_number",
+                "displayName": "grn_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_name",
+                "displayName": "vendor_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_email",
+                "displayName": "vendor_email",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "displayName": "sku",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "quantity",
+                "displayName": "quantity",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "unit_price",
+                "displayName": "unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "total_amount",
+                "displayName": "total_amount",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "source_channel",
+                "displayName": "source_channel",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "source_filename",
+                "displayName": "source_filename",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "minio_object_key",
+                "displayName": "minio_object_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "doc_sha256",
+                "displayName": "doc_sha256",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "2673e9b7-ec65-4b42-a9b4-aa2ce7b44d8e",
+        "name": "Needs Exception Routing (Webhook)",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1648,
+          320
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ Boolean($('Run 3-Way Match (Invoice Webhook)').item.json.exception_required) }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "65704947-d318-4c65-adf3-72bb98cacc94",
+        "name": "Route Exception (Invoice Webhook)",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          1920,
+          352
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "KG2YXlPDdU2ZpwsJ"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "exception_type": "={{ $('Run 3-Way Match (Invoice Webhook)').item.json.match_status }}",
+              "base_po_number": "={{ $('Run 3-Way Match (Invoice Webhook)').item.json.base_po_number }}",
+              "invoice_number": "={{ $('Run 3-Way Match (Invoice Webhook)').item.json.invoice_number }}",
+              "sku": "={{ $('Run 3-Way Match (Invoice Webhook)').item.json.sku }}",
+              "vendor_name": "={{ $('Run 3-Way Match (Invoice Webhook)').item.json.vendor_name }}",
+              "vendor_email": "={{ $('Run 3-Way Match (Invoice Webhook)').item.json.vendor_email }}",
+              "po_unit_price": "={{ String($('Run 3-Way Match (Invoice Webhook)').item.json.po_unit_price || '0.00') }}",
+              "invoiced_unit_price": "={{ String($('Run 3-Way Match (Invoice Webhook)').item.json.invoiced_unit_price || '0.00') }}",
+              "price_variance": "={{ String($('Run 3-Way Match (Invoice Webhook)').item.json.price_variance || '0.00') }}",
+              "total_variance": "={{ String($('Run 3-Way Match (Invoice Webhook)').item.json.total_variance || '0.00') }}",
+              "qty_ordered": "={{ Number($('Run 3-Way Match (Invoice Webhook)').item.json.qty_ordered || 0) }}",
+              "cumulative_qty_received": "={{ Number($('Run 3-Way Match (Invoice Webhook)').item.json.cumulative_qty_received || 0) }}",
+              "qty_invoiced": "={{ Number($('Run 3-Way Match (Invoice Webhook)').item.json.qty_invoiced || 0) }}",
+              "qty_variance": "={{ Number($('Run 3-Way Match (Invoice Webhook)').item.json.qty_variance || 0) }}",
+              "source_filename": "={{ $('Parse Webhook Invoice PDF').item.json.source_filename }}",
+              "error_details": ""
+            },
+            "schema": [
+              {
+                "id": "exception_type",
+                "displayName": "exception_type",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "base_po_number",
+                "displayName": "base_po_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoice_number",
+                "displayName": "invoice_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "displayName": "sku",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_name",
+                "displayName": "vendor_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_email",
+                "displayName": "vendor_email",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "po_unit_price",
+                "displayName": "po_unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoiced_unit_price",
+                "displayName": "invoiced_unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "price_variance",
+                "displayName": "price_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "total_variance",
+                "displayName": "total_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "qty_ordered",
+                "displayName": "qty_ordered",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "cumulative_qty_received",
+                "displayName": "cumulative_qty_received",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "qty_invoiced",
+                "displayName": "qty_invoiced",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "qty_variance",
+                "displayName": "qty_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "source_filename",
+                "displayName": "source_filename",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "error_details",
+                "displayName": "error_details",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "dd700ef4-7b87-47e6-9aa9-3bbe66b2d6e3",
+        "name": "Respond Invoice Exception Routed",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          2144,
+          352
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: true, match_status: $('Run 3-Way Match (Invoice Webhook)').item.json.match_status, payment_status: $('Run 3-Way Match (Invoice Webhook)').item.json.payment_status, invoice_number: $('Run 3-Way Match (Invoice Webhook)').item.json.invoice_number, base_po_number: $('Run 3-Way Match (Invoice Webhook)').item.json.base_po_number, sku: $('Run 3-Way Match (Invoice Webhook)').item.json.sku, qty_ordered: $('Run 3-Way Match (Invoice Webhook)').item.json.qty_ordered, cumulative_qty_received: $('Run 3-Way Match (Invoice Webhook)').item.json.cumulative_qty_received, qty_invoiced: $('Run 3-Way Match (Invoice Webhook)').item.json.qty_invoiced, qty_variance: $('Run 3-Way Match (Invoice Webhook)').item.json.qty_variance, po_unit_price: $('Run 3-Way Match (Invoice Webhook)').item.json.po_unit_price, invoiced_unit_price: $('Run 3-Way Match (Invoice Webhook)').item.json.invoiced_unit_price, price_variance: $('Run 3-Way Match (Invoice Webhook)').item.json.price_variance, total_variance: $('Run 3-Way Match (Invoice Webhook)').item.json.total_variance, exception_id: $('Route Exception (Invoice Webhook)').item.json.exception_id, exception_code: $('Route Exception (Invoice Webhook)').item.json.exception_code, owner_department: $('Route Exception (Invoice Webhook)').item.json.owner_department, exception_status: $('Route Exception (Invoice Webhook)').item.json.status, dispute_pdf_minio_key: $('Route Exception (Invoice Webhook)').item.json.dispute_pdf_minio_key || null, vendor_email_sent: Boolean($('Route Exception (Invoice Webhook)').item.json.vendor_email_sent), raw_pdf_minio_key: $('Parse Webhook Invoice PDF').item.json.minio_object_key, parser_execution_id: $('Parse Webhook Invoice PDF').item.json.parser_execution_id, matcher_execution_id: $('Run 3-Way Match (Invoice Webhook)').item.json.matcher_execution_id, router_execution_id: $('Route Exception (Invoice Webhook)').item.json.router_execution_id, parent_execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "0416b7db-e8f8-4991-af4a-2eaa822f42e4",
+        "name": "Respond Invoice Exact Match Approved",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          2032,
+          416
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: true, match_status: 'EXACT_MATCH', payment_status: 'approved_for_payment', invoice_number: $('Run 3-Way Match (Invoice Webhook)').item.json.invoice_number, base_po_number: $('Run 3-Way Match (Invoice Webhook)').item.json.base_po_number, sku: $('Run 3-Way Match (Invoice Webhook)').item.json.sku, qty_ordered: $('Run 3-Way Match (Invoice Webhook)').item.json.qty_ordered, cumulative_qty_received: $('Run 3-Way Match (Invoice Webhook)').item.json.cumulative_qty_received, qty_invoiced: $('Run 3-Way Match (Invoice Webhook)').item.json.qty_invoiced, split_count: $('Run 3-Way Match (Invoice Webhook)').item.json.split_count, split_refs: $('Run 3-Way Match (Invoice Webhook)').item.json.split_refs, po_unit_price: $('Run 3-Way Match (Invoice Webhook)').item.json.po_unit_price, invoiced_unit_price: $('Run 3-Way Match (Invoice Webhook)').item.json.invoiced_unit_price, price_variance: '0.00', total_variance: '0.00', invoiced_total: $('Run 3-Way Match (Invoice Webhook)').item.json.invoiced_total, payment_batch_key: $('Run 3-Way Match (Invoice Webhook)').item.json.payment_batch_key, raw_pdf_minio_key: $('Parse Webhook Invoice PDF').item.json.minio_object_key, parser_execution_id: $('Parse Webhook Invoice PDF').item.json.parser_execution_id, matcher_execution_id: $('Run 3-Way Match (Invoice Webhook)').item.json.matcher_execution_id, parent_execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "0b7d404e-fda0-4613-a38a-3a40111b8236",
+        "name": "Route Unparseable Invoice PDF",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          1168,
+          688
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "KG2YXlPDdU2ZpwsJ"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "exception_type": "UNPARSEABLE_PDF",
+              "base_po_number": "",
+              "invoice_number": "",
+              "sku": "",
+              "vendor_name": "Unknown Vendor",
+              "vendor_email": "={{ $('Parse Webhook Invoice PDF').item.json.vendor_email || 'vendor-ar@local.test' }}",
+              "po_unit_price": "0.00",
+              "invoiced_unit_price": "0.00",
+              "price_variance": "0.00",
+              "total_variance": "0.00",
+              "qty_ordered": 0,
+              "cumulative_qty_received": 0,
+              "qty_invoiced": 0,
+              "qty_variance": 0,
+              "source_filename": "={{ $('Parse Webhook Invoice PDF').item.json.source_filename || '' }}",
+              "error_details": "={{ $('Parse Webhook Invoice PDF').item.json.error_detail || 'Corrupted or unreadable PDF' }}"
+            },
+            "schema": [
+              {
+                "id": "exception_type",
+                "displayName": "exception_type",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "base_po_number",
+                "displayName": "base_po_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoice_number",
+                "displayName": "invoice_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "displayName": "sku",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_name",
+                "displayName": "vendor_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_email",
+                "displayName": "vendor_email",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "po_unit_price",
+                "displayName": "po_unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoiced_unit_price",
+                "displayName": "invoiced_unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "price_variance",
+                "displayName": "price_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "total_variance",
+                "displayName": "total_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "qty_ordered",
+                "displayName": "qty_ordered",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "cumulative_qty_received",
+                "displayName": "cumulative_qty_received",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "qty_invoiced",
+                "displayName": "qty_invoiced",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "qty_variance",
+                "displayName": "qty_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "source_filename",
+                "displayName": "source_filename",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "error_details",
+                "displayName": "error_details",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "501e63fa-68d8-4294-a789-926b202c3e13",
+        "name": "Respond Manual Review Queued (422)",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1392,
+          688
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, status: 'manual_review_queued', error_code: 'UNPARSEABLE_PDF', error_detail: $('Parse Webhook Invoice PDF').item.json.error_detail, exception_id: $('Route Unparseable Invoice PDF').item.json.exception_id, exception_code: $('Route Unparseable Invoice PDF').item.json.exception_code, owner_department: $('Route Unparseable Invoice PDF').item.json.owner_department, source_filename: $('Parse Webhook Invoice PDF').item.json.source_filename, minio_object_key: $('Parse Webhook Invoice PDF').item.json.minio_object_key, parser_execution_id: $('Parse Webhook Invoice PDF').item.json.parser_execution_id, router_execution_id: $('Route Unparseable Invoice PDF').item.json.router_execution_id, parent_execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 422
+          }
+        }
+      },
+      {
+        "id": "a4cece8a-ef3f-49f4-ad2a-31d262ecb53d",
+        "name": "Respond Invoice Validation Error",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          672,
+          736
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Required field pdf_base64 is missing', request_schema: { filename: 'string (optional)', pdf_base64: 'base64 PDF string (required)', vendor_email: 'string (optional)' } }) }}",
+          "options": {
+            "responseCode": 400
+          }
+        }
+      },
+      {
+        "id": "2cfb6829-d84f-4c21-aaf6-effa88408dcf",
+        "name": "Respond Invoice Execution Error",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1648,
+          656
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, error: 'invoice_processing_error', message: String($json.error || 'AP invoice processing failed'), parent_execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 500
+          }
+        }
+      },
+      {
+        "id": "66f20cfa-0fc6-42c5-9570-3ded6559b486",
+        "name": "Receive Packing Slip GRN Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.2,
+        "position": [
+          0,
+          1264
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "p06/grn",
+          "authentication": "none",
+          "responseMode": "responseNode"
+        },
+        "webhookId": "59f352f5-a26f-461d-b7f8-78ebf0779c01"
+      },
+      {
+        "id": "9fcd6658-f286-4675-9d34-30586313fd19",
+        "name": "Normalize GRN Webhook Payload",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          224,
+          1264
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "fn",
+                "name": "filename",
+                "value": "={{ String($('Receive Packing Slip GRN Webhook').item.json.body?.filename || 'grn_packing_slip.pdf').trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "b64",
+                "name": "pdf_base64",
+                "value": "={{ String($('Receive Packing Slip GRN Webhook').item.json.body?.pdf_base64 || $('Receive Packing Slip GRN Webhook').item.json.body?.content_base64 || '').trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "po",
+                "name": "po_number",
+                "value": "={{ String($('Receive Packing Slip GRN Webhook').item.json.body?.po_number || $('Receive Packing Slip GRN Webhook').item.json.body?.base_po_number || '').trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "suf",
+                "name": "split_suffix",
+                "value": "={{ String($('Receive Packing Slip GRN Webhook').item.json.body?.split_suffix || '').trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "name": "sku",
+                "value": "={{ String($('Receive Packing Slip GRN Webhook').item.json.body?.sku || '').trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "qty",
+                "name": "qty_received",
+                "value": "={{ Number($('Receive Packing Slip GRN Webhook').item.json.body?.qty_received ?? $('Receive Packing Slip GRN Webhook').item.json.body?.quantity ?? 0) }}",
+                "type": "number"
+              },
+              {
+                "id": "up",
+                "name": "unit_price",
+                "value": "={{ String($('Receive Packing Slip GRN Webhook').item.json.body?.unit_price ?? '0.00') }}",
+                "type": "string"
+              },
+              {
+                "id": "grn",
+                "name": "grn_number",
+                "value": "={{ String($('Receive Packing Slip GRN Webhook').item.json.body?.grn_number || '').trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "dh",
+                "name": "doc_hint",
+                "value": "GRN",
+                "type": "string"
+              },
+              {
+                "id": "sc",
+                "name": "source_channel",
+                "value": "webhook",
+                "type": "string"
+              },
+              {
+                "id": "ok",
+                "name": "valid",
+                "value": "={{ Boolean(String($('Receive Packing Slip GRN Webhook').item.json.body?.pdf_base64 || $('Receive Packing Slip GRN Webhook').item.json.body?.content_base64 || '').trim().length > 0 || (String($('Receive Packing Slip GRN Webhook').item.json.body?.po_number || $('Receive Packing Slip GRN Webhook').item.json.body?.base_po_number || '').trim().length > 0 && Number($('Receive Packing Slip GRN Webhook').item.json.body?.qty_received ?? $('Receive Packing Slip GRN Webhook').item.json.body?.quantity ?? 0) > 0)) }}",
+                "type": "boolean"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "ec36b5a5-a3ff-451d-a67c-8b183a06981f",
+        "name": "Is GRN Request Valid",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          448,
+          1264
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ Boolean($('Normalize GRN Webhook Payload').item.json.valid) }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "92e2ed4c-4e60-43a4-b432-10b4fca641d9",
+        "name": "Parse GRN Packing Slip",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          672,
+          1168
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "XruYeIIqBNuCaiPx"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "b0c3b91f-a5e9-41fa-b75d-dfc4d4d4fcd3",
+        "name": "Is GRN Parsed Successfully",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          896,
+          1104
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ Boolean($('Parse GRN Packing Slip').item.json.parse_ok) }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "031f88e1-4889-4e99-9de9-f1acd1f899eb",
+        "name": "Record GRN and Accumulate Splits",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          1280,
+          1008
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "6DnGt9KB4Gy2esC4"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "doc_type": "GRN",
+              "base_po_number": "={{ $('Parse GRN Packing Slip').item.json.base_po_number }}",
+              "split_suffix": "={{ $('Parse GRN Packing Slip').item.json.split_suffix || '' }}",
+              "full_po_ref": "={{ $('Parse GRN Packing Slip').item.json.full_po_ref }}",
+              "invoice_number": "",
+              "grn_number": "={{ $('Parse GRN Packing Slip').item.json.grn_number }}",
+              "vendor_name": "={{ $('Parse GRN Packing Slip').item.json.vendor_name || 'Receiving Dock' }}",
+              "vendor_email": "={{ $('Parse GRN Packing Slip').item.json.vendor_email || 'vendor-ar@local.test' }}",
+              "sku": "={{ $('Parse GRN Packing Slip').item.json.sku }}",
+              "quantity": "={{ Number($('Parse GRN Packing Slip').item.json.quantity || 0) }}",
+              "unit_price": "={{ String($('Parse GRN Packing Slip').item.json.unit_price || '0.00') }}",
+              "total_amount": "={{ String($('Parse GRN Packing Slip').item.json.total_amount || '0.00') }}",
+              "source_channel": "={{ $('Parse GRN Packing Slip').item.json.source_channel || 'webhook' }}",
+              "source_filename": "={{ $('Parse GRN Packing Slip').item.json.source_filename }}",
+              "minio_object_key": "={{ $('Parse GRN Packing Slip').item.json.minio_object_key || '' }}",
+              "doc_sha256": "={{ $('Parse GRN Packing Slip').item.json.doc_sha256 || '' }}"
+            },
+            "schema": [
+              {
+                "id": "doc_type",
+                "displayName": "doc_type",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "base_po_number",
+                "displayName": "base_po_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "split_suffix",
+                "displayName": "split_suffix",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "full_po_ref",
+                "displayName": "full_po_ref",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoice_number",
+                "displayName": "invoice_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "grn_number",
+                "displayName": "grn_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_name",
+                "displayName": "vendor_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_email",
+                "displayName": "vendor_email",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "displayName": "sku",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "quantity",
+                "displayName": "quantity",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "unit_price",
+                "displayName": "unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "total_amount",
+                "displayName": "total_amount",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "source_channel",
+                "displayName": "source_channel",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "source_filename",
+                "displayName": "source_filename",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "minio_object_key",
+                "displayName": "minio_object_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "doc_sha256",
+                "displayName": "doc_sha256",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "4fff9176-c59f-46ed-a6cf-27e0a45e0afa",
+        "name": "Respond GRN Recorded",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1648,
+          960
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ...$('Record GRN and Accumulate Splits').item.json, raw_pdf_minio_key: $('Parse GRN Packing Slip').item.json.minio_object_key || null, parser_execution_id: $('Parse GRN Packing Slip').item.json.parser_execution_id, parent_execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "56b826a1-2268-4960-8310-760130a6e801",
+        "name": "Route Unparseable GRN PDF",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          1168,
+          1312
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "KG2YXlPDdU2ZpwsJ"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "exception_type": "UNPARSEABLE_PDF",
+              "base_po_number": "",
+              "invoice_number": "",
+              "sku": "",
+              "vendor_name": "Receiving Dock",
+              "vendor_email": "vendor-ar@local.test",
+              "po_unit_price": "0.00",
+              "invoiced_unit_price": "0.00",
+              "price_variance": "0.00",
+              "total_variance": "0.00",
+              "qty_ordered": 0,
+              "cumulative_qty_received": 0,
+              "qty_invoiced": 0,
+              "qty_variance": 0,
+              "source_filename": "={{ $('Parse GRN Packing Slip').item.json.source_filename || '' }}",
+              "error_details": "={{ $('Parse GRN Packing Slip').item.json.error_detail || 'Corrupted GRN PDF' }}"
+            },
+            "schema": [
+              {
+                "id": "exception_type",
+                "displayName": "exception_type",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "base_po_number",
+                "displayName": "base_po_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoice_number",
+                "displayName": "invoice_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "displayName": "sku",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_name",
+                "displayName": "vendor_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_email",
+                "displayName": "vendor_email",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "po_unit_price",
+                "displayName": "po_unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoiced_unit_price",
+                "displayName": "invoiced_unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "price_variance",
+                "displayName": "price_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "total_variance",
+                "displayName": "total_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "qty_ordered",
+                "displayName": "qty_ordered",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "cumulative_qty_received",
+                "displayName": "cumulative_qty_received",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "qty_invoiced",
+                "displayName": "qty_invoiced",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "qty_variance",
+                "displayName": "qty_variance",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "source_filename",
+                "displayName": "source_filename",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "error_details",
+                "displayName": "error_details",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "85218f79-5205-408a-996b-093ab36c0949",
+        "name": "Respond GRN Unparseable (422)",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1392,
+          1312
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, status: 'manual_review_queued', error_code: 'UNPARSEABLE_PDF', error_detail: $('Parse GRN Packing Slip').item.json.error_detail, exception_id: $('Route Unparseable GRN PDF').item.json.exception_id, exception_code: $('Route Unparseable GRN PDF').item.json.exception_code, parent_execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 422
+          }
+        }
+      },
+      {
+        "id": "bd5af858-5dff-4f92-9dea-9f4986ac2f75",
+        "name": "Respond GRN Validation Error",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          672,
+          1360
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Provide either pdf_base64 or structured po_number + qty_received > 0' }) }}",
+          "options": {
+            "responseCode": 400
+          }
+        }
+      },
+      {
+        "id": "dfedb6bc-177b-4fe2-85c8-c9624fe4829e",
+        "name": "Respond GRN Execution Error",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1648,
+          1296
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, error: 'grn_processing_error', message: String($json.error || 'GRN processing failed'), parent_execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 500
+          }
+        }
+      },
+      {
+        "id": "379eca05-eea5-471f-9fee-040f2619aa08",
+        "name": "Receiving Dock GRN Form",
+        "type": "n8n-nodes-base.formTrigger",
+        "typeVersion": 2.6,
+        "position": [
+          0,
+          1584
+        ],
+        "parameters": {
+          "authentication": "none",
+          "formTitle": "Receiving Dock Goods Receipt (Split Shipment)",
+          "formDescription": "Log a full or partial split-shipment Goods Receipt Note (e.g. PO12345-a, PO12345-b) into the 3-way AP ledger.",
+          "responseMode": "onReceived",
+          "formFields": {
+            "values": [
+              {
+                "fieldLabel": "Base PO Number",
+                "fieldName": "po_number",
+                "fieldType": "text",
+                "placeholder": "PO12345",
+                "requiredField": true
+              },
+              {
+                "fieldLabel": "Split Suffix (optional)",
+                "fieldName": "split_suffix",
+                "fieldType": "text",
+                "placeholder": "-a or -b",
+                "requiredField": false
+              },
+              {
+                "fieldLabel": "SKU",
+                "fieldName": "sku",
+                "fieldType": "text",
+                "placeholder": "SKU-VALVE-100",
+                "requiredField": true
+              },
+              {
+                "fieldLabel": "Quantity Received",
+                "fieldName": "qty_received",
+                "fieldType": "number",
+                "placeholder": "60",
+                "requiredField": true
+              },
+              {
+                "fieldLabel": "Unit Price (USD)",
+                "fieldName": "unit_price",
+                "fieldType": "number",
+                "placeholder": "12.50",
+                "requiredField": true
+              }
+            ]
+          },
+          "options": {
+            "path": "p06/grn-form",
+            "appendAttribution": false,
+            "buttonLabel": "Record Goods Receipt"
+          }
+        },
+        "webhookId": "48021fba-f4a6-4693-8c8b-1bf4afa088f9"
+      },
+      {
+        "id": "c3825dd7-6f6d-4f0b-a296-1a8e73ada0a8",
+        "name": "Record Form GRN in Ledger",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          224,
+          1584
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "6DnGt9KB4Gy2esC4"
+          },
+          "mode": "once",
+          "options": {
+            "waitForSubWorkflow": true
+          },
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "doc_type": "GRN",
+              "base_po_number": "={{ String($json.po_number || '').trim().toUpperCase() }}",
+              "split_suffix": "={{ String($json.split_suffix || '').trim().toLowerCase() }}",
+              "full_po_ref": "={{ String($json.po_number || '').trim().toUpperCase() + String($json.split_suffix || '').trim().toLowerCase() }}",
+              "invoice_number": "",
+              "grn_number": "={{ 'GRN-' + String($json.po_number || '').trim().toUpperCase() + String($json.split_suffix || '').trim().toUpperCase() }}",
+              "vendor_name": "Receiving Dock Form",
+              "vendor_email": "vendor-ar@local.test",
+              "sku": "={{ String($json.sku || 'UNKNOWN').trim().toUpperCase() }}",
+              "quantity": "={{ Number($json.qty_received || 0) }}",
+              "unit_price": "={{ (Math.round(Number($json.unit_price || 0) * 100) / 100).toFixed(2) }}",
+              "total_amount": "={{ (Math.round(Number($json.qty_received || 0) * Number($json.unit_price || 0) * 100) / 100).toFixed(2) }}",
+              "source_channel": "form",
+              "source_filename": "receiving_form_submission",
+              "minio_object_key": "",
+              "doc_sha256": ""
+            },
+            "schema": [
+              {
+                "id": "doc_type",
+                "displayName": "doc_type",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "base_po_number",
+                "displayName": "base_po_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "split_suffix",
+                "displayName": "split_suffix",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "full_po_ref",
+                "displayName": "full_po_ref",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "invoice_number",
+                "displayName": "invoice_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "grn_number",
+                "displayName": "grn_number",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_name",
+                "displayName": "vendor_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "vendor_email",
+                "displayName": "vendor_email",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "sku",
+                "displayName": "sku",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "quantity",
+                "displayName": "quantity",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "unit_price",
+                "displayName": "unit_price",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "total_amount",
+                "displayName": "total_amount",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "source_channel",
+                "displayName": "source_channel",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "source_filename",
+                "displayName": "source_filename",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "minio_object_key",
+                "displayName": "minio_object_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "doc_sha256",
+                "displayName": "doc_sha256",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Watch AP Invoices IMAP Mailbox": {
+        "main": [
+          [
+            {
+              "node": "Parse IMAP Invoice PDF",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Parse IMAP Invoice PDF": {
+        "main": [
+          [
+            {
+              "node": "Is IMAP PDF Parsed",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is IMAP PDF Parsed": {
+        "main": [
+          [
+            {
+              "node": "Run 3-Way Match (IMAP)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Raise Unparseable IMAP PDF Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Run 3-Way Match (IMAP)": {
+        "main": [
+          [
+            {
+              "node": "Needs Exception Routing (IMAP)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Needs Exception Routing (IMAP)": {
+        "main": [
+          [
+            {
+              "node": "Route Exception (IMAP)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Receive Vendor Invoice Webhook": {
+        "main": [
+          [
+            {
+              "node": "Normalize Invoice Webhook Payload",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Normalize Invoice Webhook Payload": {
+        "main": [
+          [
+            {
+              "node": "Is Invoice Request Valid",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Invoice Request Valid": {
+        "main": [
+          [
+            {
+              "node": "Parse Webhook Invoice PDF",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond Invoice Validation Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Parse Webhook Invoice PDF": {
+        "main": [
+          [
+            {
+              "node": "Is Webhook Invoice Parsed",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond Invoice Execution Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Webhook Invoice Parsed": {
+        "main": [
+          [
+            {
+              "node": "Run 3-Way Match (Invoice Webhook)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Route Unparseable Invoice PDF",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Run 3-Way Match (Invoice Webhook)": {
+        "main": [
+          [
+            {
+              "node": "Needs Exception Routing (Webhook)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond Invoice Execution Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Needs Exception Routing (Webhook)": {
+        "main": [
+          [
+            {
+              "node": "Route Exception (Invoice Webhook)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond Invoice Exact Match Approved",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Route Exception (Invoice Webhook)": {
+        "main": [
+          [
+            {
+              "node": "Respond Invoice Exception Routed",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Route Unparseable Invoice PDF": {
+        "main": [
+          [
+            {
+              "node": "Respond Manual Review Queued (422)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Receive Packing Slip GRN Webhook": {
+        "main": [
+          [
+            {
+              "node": "Normalize GRN Webhook Payload",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Normalize GRN Webhook Payload": {
+        "main": [
+          [
+            {
+              "node": "Is GRN Request Valid",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is GRN Request Valid": {
+        "main": [
+          [
+            {
+              "node": "Parse GRN Packing Slip",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond GRN Validation Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Parse GRN Packing Slip": {
+        "main": [
+          [
+            {
+              "node": "Is GRN Parsed Successfully",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond GRN Execution Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is GRN Parsed Successfully": {
+        "main": [
+          [
+            {
+              "node": "Record GRN and Accumulate Splits",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Route Unparseable GRN PDF",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Record GRN and Accumulate Splits": {
+        "main": [
+          [
+            {
+              "node": "Respond GRN Recorded",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond GRN Execution Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Route Unparseable GRN PDF": {
+        "main": [
+          [
+            {
+              "node": "Respond GRN Unparseable (422)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Receiving Dock GRN Form": {
+        "main": [
+          [
+            {
+              "node": "Record Form GRN in Ledger",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "availableInMCP": true,
+      "errorWorkflow": "KG2YXlPDdU2ZpwsJ"
+    },
+    "staticData": null,
+    "meta": {
+      "aiBuilderAssisted": true,
+      "builderVariant": "mcp"
+    },
+    "nodeGroups": [
+      {
+        "id": "3479323e-78ec-499e-a714-593048154c9f",
+        "name": "IMAP Invoice Pipeline",
+        "nodeIds": [
+          "5ba29a4e-f527-4cfd-8dfa-93def2749b39",
+          "12016962-5192-4707-b35f-205a37a9518d",
+          "2fe2bda5-c935-4512-a5ae-cdb0d4424eaf",
+          "bf734d50-3657-4410-9348-3359d184be86",
+          "635c986f-6c4c-45a3-a497-4d384adc4842",
+          "ed716803-03a0-400a-9cf8-36923c96467e"
+        ],
+        "description": "Parses emailed vendor invoice PDFs via Sub-WF 1, runs cumulative 3-way match via Sub-WF 2, routes exceptions via Sub-WF 3, and throws on ..."
+      },
+      {
+        "id": "e3adc9e5-eb89-4a0c-9d6b-0d812aa93fd8",
+        "name": "Route Invoice Exception",
+        "nodeIds": [
+          "65704947-d318-4c65-adf3-72bb98cacc94",
+          "dd700ef4-7b87-47e6-9aa9-3bbe66b2d6e3"
+        ],
+        "description": "Calls Sub-WF 3 to route price/qty/missing-PO exceptions to owning departments and responds HTTP 200."
+      },
+      {
+        "id": "699b4747-c7fb-4dd0-a8ef-07d6047b2de0",
+        "name": "Queue Corrupted Invoice",
+        "nodeIds": [
+          "0b7d404e-fda0-4613-a38a-3a40111b8236",
+          "501e63fa-68d8-4294-a789-926b202c3e13"
+        ],
+        "description": "Queues unreadable PDFs into proj06_ap.match_exceptions via Sub-WF 3 and responds HTTP 422."
+      },
+      {
+        "id": "ae35a87d-e0db-4be9-9437-3bb22abcd81c",
+        "name": "Queue Corrupted GRN",
+        "nodeIds": [
+          "56b826a1-2268-4960-8310-760130a6e801",
+          "85218f79-5205-408a-996b-093ab36c0949"
+        ],
+        "description": "Queues unreadable GRN PDFs into manual review via Sub-WF 3 and responds HTTP 422."
+      }
+    ],
+    "pinData": null,
+    "versionId": "a3a1389d-93f0-48d7-bbd3-360922e96012",
+    "activeVersionId": "a3a1389d-93f0-48d7-bbd3-360922e96012",
+    "versionCounter": 2,
+    "triggerCount": 4,
+    "sourceWorkflowId": null,
+    "tags": [
+      {
+        "updatedAt": "2026-11-26T06:45:38.169Z",
+        "createdAt": "2026-11-26T06:45:38.169Z",
+        "id": "abAJemiiMhRhEBAb",
+        "name": "orchestrator"
+      },
+      {
+        "updatedAt": "2026-11-26T08:04:46.536Z",
+        "createdAt": "2026-11-26T08:04:46.536Z",
+        "id": "syOhMIpXDzF6XjV7",
+        "name": "parent"
+      },
+      {
+        "updatedAt": "2026-11-26T08:19:21.047Z",
+        "createdAt": "2026-11-26T08:19:21.047Z",
+        "id": "kaiMx7xa6Vpu6mfG",
+        "name": "proj06"
+      },
+      {
+        "updatedAt": "2026-11-26T08:19:21.059Z",
+        "createdAt": "2026-11-26T08:19:21.059Z",
+        "id": "YiSHvwXlcJMWoJVU",
+        "name": "ap-matching"
+      }
+    ],
+    "shared": [
+      {
+        "updatedAt": "2026-11-26T08:21:47.725Z",
+        "createdAt": "2026-11-26T08:21:47.725Z",
+        "role": "workflow:owner",
+        "workflowId": "fAWxi4yBa7UgCxVJ",
+        "projectId": "xijPJHRZH6z7wTq3",
+        "project": {
+          "updatedAt": "2026-11-26T02:47:41.107Z",
+          "createdAt": "2026-11-26T02:19:55.645Z",
+          "id": "xijPJHRZH6z7wTq3",
+          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": "Initial version",
+      "description": "Created with 34 nodes: Watch AP Invoices IMAP Mailbox, Parse IMAP Invoice PDF, Is IMAP PDF Parsed, Run 3-Way Match (IMAP), Needs Exception Routing (IMAP) and 29 more"
+    }
+  }
+]

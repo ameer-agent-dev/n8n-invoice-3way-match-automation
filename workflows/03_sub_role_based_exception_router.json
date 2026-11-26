@@ -1,0 +1,1625 @@
+Postgres 16 is outside the supported range and receives compatibility support only. Upgrade to Postgres 17 or newer.
+Acquiring database migration lock...
+[
+  {
+    "updatedAt": "2026-11-26T08:19:21.075Z",
+    "createdAt": "2026-11-26T08:16:50.291Z",
+    "id": "KG2YXlPDdU2ZpwsJ",
+    "name": "Route AP Match Exceptions and Handle SLA HITL",
+    "description": "Routes AP 3-way match exceptions to Receiving, Procurement, or Vendor AR (with Gotenberg Discrepancy Dispute PDFs archived to MinIO and emailed via SMTP), handles /webhook/p06/exception-resolve and n8n Form approvals, escalates 48h SLA breaches, and owns ",
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "8ffe91c4-390c-46f7-af00-41af47963a95",
+        "name": "When Called to Route Exception",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          176
+        ],
+        "parameters": {
+          "inputSource": "workflowInputs",
+          "workflowInputs": {
+            "values": [
+              {
+                "name": "exception_type",
+                "type": "string"
+              },
+              {
+                "name": "base_po_number",
+                "type": "string"
+              },
+              {
+                "name": "invoice_number",
+                "type": "string"
+              },
+              {
+                "name": "sku",
+                "type": "string"
+              },
+              {
+                "name": "vendor_name",
+                "type": "string"
+              },
+              {
+                "name": "vendor_email",
+                "type": "string"
+              },
+              {
+                "name": "po_unit_price",
+                "type": "string"
+              },
+              {
+                "name": "invoiced_unit_price",
+                "type": "string"
+              },
+              {
+                "name": "price_variance",
+                "type": "string"
+              },
+              {
+                "name": "total_variance",
+                "type": "string"
+              },
+              {
+                "name": "qty_ordered",
+                "type": "number"
+              },
+              {
+                "name": "cumulative_qty_received",
+                "type": "number"
+              },
+              {
+                "name": "qty_invoiced",
+                "type": "number"
+              },
+              {
+                "name": "qty_variance",
+                "type": "number"
+              },
+              {
+                "name": "source_filename",
+                "type": "string"
+              },
+              {
+                "name": "error_details",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "487f47db-eab4-4559-90ba-99fe1a57a86c",
+        "name": "Determine Exception Owner and Code",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          272,
+          288
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "const src = $('When Called to Route Exception').first().json || {};\nconst rawType = String(src.exception_type || 'UNPARSEABLE_PDF').trim().toUpperCase();\nlet ownerDepartment = 'ap_manual_review';\nlet allowedActions = ['hold_payment'];\nif (rawType === 'MISSING_GR' || rawType === 'QTY_VARIANCE') {\n  ownerDepartment = 'receiving';\n  allowedActions = ['confirm_receipt', 'hold_payment'];\n} else if (rawType === 'PRICE_VARIANCE') {\n  ownerDepartment = 'procurement';\n  allowedActions = ['approve_variance', 'update_po_price', 'hold_payment'];\n} else if (rawType === 'MISSING_PO') {\n  ownerDepartment = 'vendor_ar';\n  allowedActions = ['hold_payment'];\n}\nconst fmtMoney = (v) => {\n  const n = Number(v);\n  if (!Number.isFinite(n)) return '0.00';\n  return (Math.round(n * 100) / 100).toFixed(2);\n};\nconst safePo = String(src.base_po_number || 'NOPO').replace(/[^A-Za-z0-9_-]/g, '');\nconst safeInv = String(src.invoice_number || 'NOINV').replace(/[^A-Za-z0-9_-]/g, '');\nconst execId = String($execution.id || Date.now());\nconst exceptionCode = 'EXC-' + rawType + '-' + safePo + '-' + safeInv + '-' + execId;\nreturn [{\n  json: {\n    exception_code: exceptionCode,\n    exception_type: rawType,\n    owner_department: ownerDepartment,\n    allowed_actions: allowedActions,\n    base_po_number: String(src.base_po_number || ''),\n    invoice_number: String(src.invoice_number || ''),\n    sku: String(src.sku || ''),\n    vendor_name: String(src.vendor_name || 'Unknown Vendor'),\n    vendor_email: String(src.vendor_email || 'vendor-ar@local.test'),\n    po_unit_price: fmtMoney(src.po_unit_price),\n    invoiced_unit_price: fmtMoney(src.invoiced_unit_price),\n    price_variance: fmtMoney(src.price_variance),\n    total_variance: fmtMoney(src.total_variance),\n    qty_ordered: Math.trunc(Number(src.qty_ordered || 0)),\n    cumulative_qty_received: Math.trunc(Number(src.cumulative_qty_received || 0)),\n    qty_invoiced: Math.trunc(Number(src.qty_invoiced || 0)),\n    qty_variance: Math.trunc(Number(src.qty_variance || 0)),\n    source_filename: String(src.source_filename || ''),\n    error_details: String(src.error_details || ''),\n    form_url: 'http://localhost:5678/form/p06/exception-form',\n    resolve_webhook: 'http://localhost:5678/webhook/p06/exception-resolve',\n    router_execution_id: execId\n  }\n}];"
+        }
+      },
+      {
+        "id": "abf5f6b5-8677-4c9d-8df0-32ef8663dd4c",
+        "name": "Insert Match Exception Record",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          496,
+          288
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "INSERT INTO proj06_ap.match_exceptions (exception_code, exception_type, owner_department, base_po_number, invoice_number, sku, po_unit_price, invoiced_unit_price, price_variance, total_variance, qty_ordered, cumulative_qty_received, qty_invoiced, qty_variance, source_filename, error_details, status, metadata) VALUES ($1, $2, $3, $4, $5, $6, $7::numeric(12,2), $8::numeric(12,2), $9::numeric(12,2), $10::numeric(12,2), $11::integer, $12::integer, $13::integer, $14::integer, $15, $16, 'open', $17::jsonb) RETURNING id, exception_code, exception_type, owner_department, status, sla_deadline_at, to_char(price_variance, 'FM999999990.00') AS price_variance_str, to_char(total_variance, 'FM999999990.00') AS total_variance_str",
+          "options": {
+            "queryReplacement": "={{ [$('Determine Exception Owner and Code').item.json.exception_code, $('Determine Exception Owner and Code').item.json.exception_type, $('Determine Exception Owner and Code').item.json.owner_department, $('Determine Exception Owner and Code').item.json.base_po_number, $('Determine Exception Owner and Code').item.json.invoice_number, $('Determine Exception Owner and Code').item.json.sku, $('Determine Exception Owner and Code').item.json.po_unit_price, $('Determine Exception Owner and Code').item.json.invoiced_unit_price, $('Determine Exception Owner and Code').item.json.price_variance, $('Determine Exception Owner and Code').item.json.total_variance, $('Determine Exception Owner and Code').item.json.qty_ordered, $('Determine Exception Owner and Code').item.json.cumulative_qty_received, $('Determine Exception Owner and Code').item.json.qty_invoiced, $('Determine Exception Owner and Code').item.json.qty_variance, $('Determine Exception Owner and Code').item.json.source_filename, $('Determine Exception Owner and Code').item.json.error_details, JSON.stringify({ vendor_name: $('Determine Exception Owner and Code').item.json.vendor_name, vendor_email: $('Determine Exception Owner and Code').item.json.vendor_email, allowed_actions: $('Determine Exception Owner and Code').item.json.allowed_actions, router_execution_id: $('Determine Exception Owner and Code').item.json.router_execution_id })] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        }
+      },
+      {
+        "id": "a21f7e40-be2a-4213-b1fb-4bea1e7a2fbf",
+        "name": "Is Missing PO Dispute",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          752,
+          176
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Determine Exception Owner and Code').item.json.exception_type }}",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                },
+                "rightValue": "MISSING_PO"
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "1a80b1f2-d023-45af-bafe-50e0b3eac2d4",
+        "name": "Build Dispute PDF HTML",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1024,
+          192
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "const d = $('Determine Exception Owner and Code').first().json;\nconst rec = $('Insert Match Exception Record').first().json;\nconst generatedAt = new Date().toISOString();\nconst esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst html = [\n  '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>',\n  'body{font-family:Arial,Helvetica,sans-serif;color:#1e293b;margin:36px;line-height:1.5;}',\n  'h1{color:#991b1b;border-bottom:3px solid #dc2626;padding-bottom:10px;margin-bottom:8px;}',\n  '.meta{background:#fef2f2;border:1px solid #fecaca;padding:14px;border-radius:6px;margin:16px 0;}',\n  'table{width:100%;border-collapse:collapse;margin-top:16px;}',\n  'th,td{border:1px solid #cbd5e1;padding:10px;text-align:left;}',\n  'th{background:#f1f5f9;width:36%;}',\n  '.footer{margin-top:28px;font-size:12px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:12px;}',\n  '</style></head><body>',\n  '<h1>ACCOUNTS PAYABLE DISCREPANCY DISPUTE NOTICE</h1>',\n  '<div class=\"meta\"><strong>Dispute Reason:</strong> MISSING PURCHASE ORDER (Unreferenced PO Number)<br/>',\n  '<strong>Exception Code:</strong> ' + esc(d.exception_code) + '<br/>',\n  '<strong>Issued At:</strong> ' + esc(generatedAt) + '</div>',\n  '<p>Dear ' + esc(d.vendor_name) + ' Accounts Receivable Team,</p>',\n  '<p>Our automated 3-way Accounts Payable matching engine could not locate a valid approved Purchase Order matching the reference listed on your submitted invoice. Payment has been placed on automated dispute hold pending remediation.</p>',\n  '<table>',\n  '<tr><th>Exception Record ID</th><td>' + esc(rec.id) + '</td></tr>',\n  '<tr><th>Exception Code</th><td>' + esc(d.exception_code) + '</td></tr>',\n  '<tr><th>Vendor Invoice Number</th><td>' + esc(d.invoice_number) + '</td></tr>',\n  '<tr><th>Unrecognized PO Reference</th><td>' + esc(d.base_po_number) + '</td></tr>',\n  '<tr><th>SKU / Line Item</th><td>' + esc(d.sku) + '</td></tr>',\n  '<tr><th>Quantity Invoiced</th><td>' + esc(d.qty_invoiced) + '</td></tr>',\n  '<tr><th>Invoiced Unit Price</th><td>$' + esc(d.invoiced_unit_price) + ' USD</td></tr>',\n  '<tr><th>Disputed Total Amount</th><td><strong>$' + esc(d.total_variance) + ' USD</strong></td></tr>',\n  '<tr><th>Source Document</th><td>' + esc(d.source_filename) + '</td></tr>',\n  '</table>',\n  '<h3>Required Vendor AR Action</h3>',\n  '<p>Please reply to <strong>ap@local.test</strong> with either: (1) a revised invoice citing a valid approved Purchase Order number, or (2) a formal credit memo cancelling invoice <strong>' + esc(d.invoice_number) + '</strong>.</p>',\n  '<div class=\"footer\">Generated deterministically by n8n Split-Shipment 3-Way AP Matching Engine ($0/mo Gotenberg Chromium PDF Renderer).</div>',\n  '</body></html>'\n].join('');\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, 'utf8'), 'index.html', 'text/html');\nhtmlBin.fileName = 'index.html';\nhtmlBin.fileExtension = 'html';\nhtmlBin.mimeType = 'text/html';\nreturn [{ json: { exception_id: rec.id, exception_code: d.exception_code, generated_at: generatedAt }, binary: { index_html: htmlBin } }];"
+        }
+      },
+      {
+        "id": "0b074b2e-5c2c-43ec-8244-bf6c60b1323a",
+        "name": "Render Dispute PDF via Gotenberg",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          1248,
+          192
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.SHARED_GOTENBERG_URL || 'http://gotenberg:3000') + '/forms/chromium/convert/html' }}",
+          "sendBody": true,
+          "contentType": "multipart-form-data",
+          "bodyParameters": {
+            "parameters": [
+              {
+                "parameterType": "formBinaryData",
+                "name": "files",
+                "inputDataFieldName": "index_html"
+              }
+            ]
+          },
+          "options": {
+            "timeout": 30000,
+            "response": {
+              "response": {
+                "responseFormat": "file",
+                "outputPropertyName": "pdf_data"
+              }
+            }
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 1000
+      },
+      {
+        "id": "75e5b839-a810-44a7-bd2e-b54b95608f33",
+        "name": "Name Dispute PDF Binary",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1504,
+          80
+        ],
+        "parameters": {
+          "mode": "runOnceForAllItems",
+          "language": "javaScript",
+          "jsCode": "const d = $('Determine Exception Owner and Code').first().json;\nconst rec = $('Insert Match Exception Record').first().json;\nconst item = $input.first();\nconst pdfBuf = await this.helpers.getBinaryDataBuffer(0, 'pdf_data');\nconst safeCode = String(d.exception_code || 'DISPUTE').replace(/[^A-Za-z0-9_-]/g, '_');\nconst fileName = 'dispute_' + safeCode + '.pdf';\nconst minioFolder = 'disputes/' + (String(d.base_po_number || 'MISSING_PO').replace(/[^A-Za-z0-9_-]/g, ''));\nconst pdfBin = await this.helpers.prepareBinaryData(pdfBuf, fileName, 'application/pdf');\npdfBin.fileName = fileName;\npdfBin.fileExtension = 'pdf';\npdfBin.mimeType = 'application/pdf';\nreturn [{\n  json: {\n    exception_id: rec.id,\n    exception_code: d.exception_code,\n    base_po_number: d.base_po_number,\n    invoice_number: d.invoice_number,\n    vendor_name: d.vendor_name,\n    vendor_email: d.vendor_email || 'vendor-ar@local.test',\n    total_variance: d.total_variance,\n    dispute_filename: fileName,\n    minio_folder: minioFolder,\n    dispute_pdf_minio_key: minioFolder + '/' + fileName,\n    pdf_size_bytes: pdfBuf.length\n  },\n  binary: { pdf_data: pdfBin }\n}];"
+        }
+      },
+      {
+        "id": "89c2dc7e-ca68-41cc-ba00-e05fb97b9cd3",
+        "name": "Archive Dispute PDF to MinIO",
+        "type": "n8n-nodes-base.s3",
+        "typeVersion": 1,
+        "position": [
+          1728,
+          0
+        ],
+        "parameters": {
+          "resource": "file",
+          "operation": "upload",
+          "bucketName": "ap-docs",
+          "binaryData": true,
+          "binaryPropertyName": "pdf_data",
+          "additionalFields": {
+            "parentFolderKey": "={{ $('Name Dispute PDF Binary').item.json.minio_folder }}"
+          }
+        },
+        "credentials": {
+          "s3": {
+            "id": "cred_shared_minio_s3_01",
+            "name": "Shared MinIO S3"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 1000,
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "dfc4c96d-a4c0-47b1-91e5-8b0f80bcb557",
+        "name": "Merge Dispute PDF Binary",
+        "type": "n8n-nodes-base.merge",
+        "typeVersion": 3.2,
+        "position": [
+          1952,
+          80
+        ],
+        "parameters": {
+          "mode": "combine",
+          "combineBy": "combineByPosition"
+        }
+      },
+      {
+        "id": "7bc9ed3f-0bc4-4ba6-9089-cfff234bd022",
+        "name": "Notify Owning Department",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          1024,
+          384
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p06' }}",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ event: 'ap_exception_routed', project: 'proj06_ap', exception_id: $('Insert Match Exception Record').item.json.id, exception_code: $('Determine Exception Owner and Code').item.json.exception_code, exception_type: $('Determine Exception Owner and Code').item.json.exception_type, owner_department: $('Determine Exception Owner and Code').item.json.owner_department, base_po_number: $('Determine Exception Owner and Code').item.json.base_po_number, invoice_number: $('Determine Exception Owner and Code').item.json.invoice_number, sku: $('Determine Exception Owner and Code').item.json.sku, vendor_name: $('Determine Exception Owner and Code').item.json.vendor_name, po_unit_price: $('Determine Exception Owner and Code').item.json.po_unit_price, invoiced_unit_price: $('Determine Exception Owner and Code').item.json.invoiced_unit_price, price_variance: $('Determine Exception Owner and Code').item.json.price_variance, total_variance: $('Determine Exception Owner and Code').item.json.total_variance, qty_ordered: $('Determine Exception Owner and Code').item.json.qty_ordered, cumulative_qty_received: $('Determine Exception Owner and Code').item.json.cumulative_qty_received, qty_invoiced: $('Determine Exception Owner and Code').item.json.qty_invoiced, qty_variance: $('Determine Exception Owner and Code').item.json.qty_variance, sla_deadline_at: $('Insert Match Exception Record').item.json.sla_deadline_at, form_url: $('Determine Exception Owner and Code').item.json.form_url, resolve_webhook: $('Determine Exception Owner and Code').item.json.resolve_webhook, allowed_actions: $('Determine Exception Owner and Code').item.json.allowed_actions, source_filename: $('Determine Exception Owner and Code').item.json.source_filename, error_details: $('Determine Exception Owner and Code').item.json.error_details, router_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+          "options": {
+            "timeout": 8000
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 1000,
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "146eeab3-95e7-409b-9bef-5048bd4831eb",
+        "name": "Return Routed Exception Result",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1248,
+          384
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "ok",
+                "name": "ok",
+                "value": "={{ true }}",
+                "type": "boolean"
+              },
+              {
+                "id": "eid",
+                "name": "exception_id",
+                "value": "={{ $('Insert Match Exception Record').item.json.id }}",
+                "type": "number"
+              },
+              {
+                "id": "ecode",
+                "name": "exception_code",
+                "value": "={{ $('Determine Exception Owner and Code').item.json.exception_code }}",
+                "type": "string"
+              },
+              {
+                "id": "etype",
+                "name": "exception_type",
+                "value": "={{ $('Determine Exception Owner and Code').item.json.exception_type }}",
+                "type": "string"
+              },
+              {
+                "id": "dept",
+                "name": "owner_department",
+                "value": "={{ $('Determine Exception Owner and Code').item.json.owner_department }}",
+                "type": "string"
+              },
+              {
+                "id": "st",
+                "name": "status",
+                "value": "open",
+                "type": "string"
+              },
+              {
+                "id": "sla",
+                "name": "sla_deadline_at",
+                "value": "={{ $('Insert Match Exception Record').item.json.sla_deadline_at }}",
+                "type": "string"
+              },
+              {
+                "id": "furl",
+                "name": "form_url",
+                "value": "={{ $('Determine Exception Owner and Code').item.json.form_url }}",
+                "type": "string"
+              },
+              {
+                "id": "rurl",
+                "name": "resolve_webhook",
+                "value": "={{ $('Determine Exception Owner and Code').item.json.resolve_webhook }}",
+                "type": "string"
+              },
+              {
+                "id": "sent",
+                "name": "vendor_email_sent",
+                "value": "={{ false }}",
+                "type": "boolean"
+              },
+              {
+                "id": "rex",
+                "name": "router_execution_id",
+                "value": "={{ String($execution.id) }}",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "19c89d3c-5e1a-432d-8375-de57e90391ea",
+        "name": "Email Vendor AR Dispute PDF",
+        "type": "n8n-nodes-base.emailSend",
+        "typeVersion": 2.1,
+        "position": [
+          2224,
+          192
+        ],
+        "parameters": {
+          "operation": "send",
+          "fromEmail": "ap-automation@local.test",
+          "toEmail": "={{ $('Name Dispute PDF Binary').item.json.vendor_email || 'vendor-ar@local.test' }}",
+          "subject": "={{ 'AP Discrepancy Dispute Notice: Missing PO ' + $('Name Dispute PDF Binary').item.json.base_po_number + ' / Invoice ' + $('Name Dispute PDF Binary').item.json.invoice_number }}",
+          "emailFormat": "html",
+          "html": "={{ '<p>Dear ' + $('Name Dispute PDF Binary').item.json.vendor_name + ' Accounts Receivable Team,</p><p>Invoice <strong>' + $('Name Dispute PDF Binary').item.json.invoice_number + '</strong> references Purchase Order <strong>' + $('Name Dispute PDF Binary').item.json.base_po_number + '</strong>, which does not exist in our Purchasing Registry.</p><p>Please review the attached formal Discrepancy Dispute PDF (Exception Code: <code>' + $('Name Dispute PDF Binary').item.json.exception_code + '</code>, Disputed Amount: <strong>$' + $('Name Dispute PDF Binary').item.json.total_variance + ' USD</strong>) and respond with a valid PO reference or credit memo.</p>' }}",
+          "options": {
+            "appendAttribution": false,
+            "fileAttachments": "pdf_data"
+          }
+        },
+        "credentials": {
+          "smtp": {
+            "id": "cred_shared_smtp_01",
+            "name": "Shared Mailpit SMTP"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 1000,
+        "webhookId": "6fd9e393-5d4a-4e1b-a479-6164a37c81df"
+      },
+      {
+        "id": "ed4f55e7-da17-4572-a8c7-def61c8857fa",
+        "name": "Mark Dispute Sent in Postgres",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          2448,
+          192
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "UPDATE proj06_ap.match_exceptions SET dispute_pdf_minio_key = $2, vendor_email_sent = TRUE, status = 'disputed_vendor' WHERE id = $1 RETURNING id, exception_code, exception_type, owner_department, status, dispute_pdf_minio_key, vendor_email_sent",
+          "options": {
+            "queryReplacement": "={{ [$('Name Dispute PDF Binary').item.json.exception_id, $('Name Dispute PDF Binary').item.json.dispute_pdf_minio_key] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        }
+      },
+      {
+        "id": "9d338b46-8363-437e-aef1-ff3058a7d5fe",
+        "name": "Notify Sink Missing PO Dispute",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          2672,
+          192
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p06' }}",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ event: 'ap_missing_po_dispute_sent', project: 'proj06_ap', exception_id: $('Mark Dispute Sent in Postgres').item.json.id, exception_code: $('Mark Dispute Sent in Postgres').item.json.exception_code, exception_type: 'MISSING_PO', owner_department: 'vendor_ar', status: 'disputed_vendor', base_po_number: $('Determine Exception Owner and Code').item.json.base_po_number, invoice_number: $('Determine Exception Owner and Code').item.json.invoice_number, vendor_email: $('Name Dispute PDF Binary').item.json.vendor_email, total_variance: $('Determine Exception Owner and Code').item.json.total_variance, dispute_pdf_minio_key: $('Name Dispute PDF Binary').item.json.dispute_pdf_minio_key, pdf_size_bytes: $('Name Dispute PDF Binary').item.json.pdf_size_bytes, vendor_email_sent: true, router_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+          "options": {
+            "timeout": 8000
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 1000,
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "06c7f699-b027-40b5-87be-c8d483f4eae7",
+        "name": "Return Missing PO Exception Result",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          2896,
+          192
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "ok",
+                "name": "ok",
+                "value": "={{ true }}",
+                "type": "boolean"
+              },
+              {
+                "id": "eid",
+                "name": "exception_id",
+                "value": "={{ $('Mark Dispute Sent in Postgres').item.json.id }}",
+                "type": "number"
+              },
+              {
+                "id": "ecode",
+                "name": "exception_code",
+                "value": "={{ $('Mark Dispute Sent in Postgres').item.json.exception_code }}",
+                "type": "string"
+              },
+              {
+                "id": "etype",
+                "name": "exception_type",
+                "value": "MISSING_PO",
+                "type": "string"
+              },
+              {
+                "id": "dept",
+                "name": "owner_department",
+                "value": "vendor_ar",
+                "type": "string"
+              },
+              {
+                "id": "st",
+                "name": "status",
+                "value": "disputed_vendor",
+                "type": "string"
+              },
+              {
+                "id": "mkey",
+                "name": "dispute_pdf_minio_key",
+                "value": "={{ $('Name Dispute PDF Binary').item.json.dispute_pdf_minio_key }}",
+                "type": "string"
+              },
+              {
+                "id": "psize",
+                "name": "pdf_size_bytes",
+                "value": "={{ $('Name Dispute PDF Binary').item.json.pdf_size_bytes }}",
+                "type": "number"
+              },
+              {
+                "id": "sent",
+                "name": "vendor_email_sent",
+                "value": "={{ true }}",
+                "type": "boolean"
+              },
+              {
+                "id": "rex",
+                "name": "router_execution_id",
+                "value": "={{ String($execution.id) }}",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "a9b7194f-5521-47bc-97c5-cdde2f6a3788",
+        "name": "Receive Exception Resolution Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.2,
+        "position": [
+          0,
+          880
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "p06/exception-resolve",
+          "authentication": "none",
+          "responseMode": "responseNode"
+        },
+        "webhookId": "0b9f5070-dea5-437e-9a03-1c74d344ce1e"
+      },
+      {
+        "id": "5c8c2103-4a8e-4fb4-a541-cb7ee4bd4844",
+        "name": "Validate Exception Resolution Payload",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          224,
+          880
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "val",
+                "name": "validation",
+                "type": "object",
+                "value": "={{ (() => { const body = $('Receive Exception Resolution Webhook').item.json.body || $('Receive Exception Resolution Webhook').item.json || {}; const errors = []; const excId = body.exception_id !== undefined && body.exception_id !== null && String(body.exception_id).trim() !== '' ? Number(body.exception_id) : 0; const excCode = typeof body.exception_code === 'string' ? body.exception_code.trim() : ''; const role = String(body.role || '').trim().toLowerCase(); const action = String(body.action || '').trim().toLowerCase(); const actor = String(body.actor || 'ap-operator').trim(); const notes = String(body.notes || '').trim(); const validRoles = ['receiving', 'procurement', 'ap_controller']; const validActions = ['approve_variance', 'hold_payment', 'confirm_receipt', 'update_po_price']; if ((!Number.isInteger(excId) || excId <= 0) && !excCode) errors.push({ field: 'exception_id', issue: 'provide positive integer exception_id or non-empty exception_code' }); if (!validRoles.includes(role)) errors.push({ field: 'role', issue: 'must be one of: receiving, procurement, ap_controller' }); if (!validActions.includes(action)) errors.push({ field: 'action', issue: 'must be one of: approve_variance, hold_payment, confirm_receipt, update_po_price' }); const updatedPriceNum = body.updated_unit_price !== undefined && body.updated_unit_price !== null && String(body.updated_unit_price).trim() !== '' ? (Math.round(Number(body.updated_unit_price) * 100) / 100).toFixed(2) : ''; return { valid: errors.length === 0, exception_id: Number.isInteger(excId) && excId > 0 ? excId : 0, exception_code: excCode, role, action, actor, notes, updated_unit_price: updatedPriceNum, details: errors, requiredSchema: { exception_id: 'integer (or exception_code string)', role: 'receiving | procurement | ap_controller', action: 'approve_variance | hold_payment | confirm_receipt | update_po_price', actor: 'string (optional)', notes: 'string (optional)', updated_unit_price: 'decimal string (optional for update_po_price)' } }; })() }}"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "6165ba97-590f-41ae-afcc-d1f67b6ca314",
+        "name": "Is Resolution Payload Valid",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          448,
+          880
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Validate Exception Resolution Payload').item.json.validation.valid }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "b7f0180f-4d73-4707-84be-2564cc570be1",
+        "name": "Apply Exception Resolution in Postgres",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          672,
+          784
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "WITH target AS (SELECT * FROM proj06_ap.match_exceptions WHERE ($1::bigint > 0 AND id = $1::bigint) OR ($2 <> '' AND exception_code = $2) LIMIT 1), upd_exc AS (UPDATE proj06_ap.match_exceptions e SET status = CASE WHEN $4 IN ('approve_variance', 'update_po_price') THEN 'resolved_approved' WHEN $4 = 'confirm_receipt' THEN 'resolved_receipt_confirmed' ELSE 'resolved_hold' END, resolution_action = $4, resolved_by = $5, resolution_notes = COALESCE(NULLIF($6, ''), e.resolution_notes), resolved_at = NOW(), metadata = e.metadata || jsonb_build_object('resolved_role', $3, 'resolved_action', $4, 'resolved_by', $5) FROM target t WHERE e.id = t.id RETURNING e.*), upd_po AS (UPDATE proj06_ap.purchase_orders po SET unit_price = CASE WHEN $4 = 'update_po_price' THEN COALESCE(NULLIF($7, '')::numeric(12,2), t.invoiced_unit_price) ELSE po.unit_price END, total_amount = CASE WHEN $4 = 'update_po_price' THEN (po.qty_ordered * COALESCE(NULLIF($7, '')::numeric(12,2), t.invoiced_unit_price))::numeric(12,2) ELSE po.total_amount END, updated_at = NOW() FROM target t WHERE po.po_number = t.base_po_number AND $4 = 'update_po_price' RETURNING po.po_number), upd_inv AS (UPDATE proj06_ap.vendor_invoices inv SET match_status = CASE WHEN $4 IN ('approve_variance', 'update_po_price') THEN 'APPROVED_WITH_VARIANCE' WHEN $4 = 'confirm_receipt' THEN 'RECEIPT_CONFIRMED' ELSE 'PAYMENT_HOLD' END, payment_status = CASE WHEN $4 IN ('approve_variance', 'update_po_price') THEN 'approved_for_payment' ELSE 'hold_payment' END, updated_at = NOW() FROM target t WHERE inv.invoice_number = t.invoice_number RETURNING inv.invoice_number, inv.match_status, inv.payment_status, to_char(inv.total_amount, 'FM999999990.00') AS invoice_total_str), upd_led AS (UPDATE proj06_ap.split_shipment_ledger l SET match_status = CASE WHEN $4 IN ('approve_variance', 'update_po_price') THEN 'APPROVED_WITH_VARIANCE' WHEN $4 = 'confirm_receipt' THEN 'RECEIPT_CONFIRMED' ELSE 'PAYMENT_HOLD' END, updated_at = NOW() FROM target t WHERE l.base_po_number = t.base_po_number AND (t.sku = '' OR l.sku = t.sku) RETURNING l.base_po_number, l.match_status AS ledger_status) SELECT u.id AS exception_id, u.exception_code, u.exception_type, u.owner_department, u.base_po_number, u.invoice_number, u.sku, u.status AS exception_status, u.resolution_action, u.resolved_by, u.resolution_notes, to_char(u.po_unit_price, 'FM999999990.00') AS po_unit_price_str, to_char(u.invoiced_unit_price, 'FM999999990.00') AS invoiced_unit_price_str, to_char(u.price_variance, 'FM999999990.00') AS price_variance_str, to_char(u.total_variance, 'FM999999990.00') AS total_variance_str, COALESCE(i.match_status, 'UPDATED') AS invoice_match_status, COALESCE(i.payment_status, CASE WHEN $4 IN ('approve_variance', 'update_po_price') THEN 'approved_for_payment' ELSE 'hold_payment' END) AS payment_status, COALESCE(i.invoice_total_str, '0.00') AS invoice_total_str, COALESCE(l.ledger_status, 'UPDATED') AS ledger_match_status FROM upd_exc u LEFT JOIN upd_inv i ON i.invoice_number = u.invoice_number LEFT JOIN upd_led l ON l.base_po_number = u.base_po_number",
+          "options": {
+            "queryReplacement": "={{ [$('Validate Exception Resolution Payload').item.json.validation.exception_id, $('Validate Exception Resolution Payload').item.json.validation.exception_code, $('Validate Exception Resolution Payload').item.json.validation.role, $('Validate Exception Resolution Payload').item.json.validation.action, $('Validate Exception Resolution Payload').item.json.validation.actor, $('Validate Exception Resolution Payload').item.json.validation.notes, $('Validate Exception Resolution Payload').item.json.validation.updated_unit_price] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        },
+        "alwaysOutputData": true,
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "6e6cf6a8-5d83-4755-bc7e-460ec9acde82",
+        "name": "Exception Found in Postgres",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          896,
+          688
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ Boolean($('Apply Exception Resolution in Postgres').item.json.exception_id) }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "1ff4ec33-508d-4920-b480-8ecb5d3af9f9",
+        "name": "Is Approved for Payment Batch",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1120,
+          592
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Apply Exception Resolution in Postgres').item.json.payment_status }}",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                },
+                "rightValue": "approved_for_payment"
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "9ebaf6ac-b7df-44aa-8d63-f87fd92a22e0",
+        "name": "Export Variance-Approved Batch to MinIO",
+        "type": "n8n-nodes-base.s3",
+        "typeVersion": 1,
+        "position": [
+          1392,
+          608
+        ],
+        "parameters": {
+          "resource": "file",
+          "operation": "upload",
+          "bucketName": "ap-docs",
+          "binaryData": false,
+          "fileName": "={{ 'payment-batches/approved_variance_' + ($('Apply Exception Resolution in Postgres').item.json.invoice_number || $('Apply Exception Resolution in Postgres').item.json.exception_id) + '.json' }}",
+          "fileContent": "={{ JSON.stringify({ batch_type: 'AP_PAYMENT_READY_VARIANCE_APPROVED_V1', approved_at: $now.toISO(), exception_id: $('Apply Exception Resolution in Postgres').item.json.exception_id, exception_code: $('Apply Exception Resolution in Postgres').item.json.exception_code, invoice_number: $('Apply Exception Resolution in Postgres').item.json.invoice_number, base_po_number: $('Apply Exception Resolution in Postgres').item.json.base_po_number, sku: $('Apply Exception Resolution in Postgres').item.json.sku, invoice_total: $('Apply Exception Resolution in Postgres').item.json.invoice_total_str, price_variance: $('Apply Exception Resolution in Postgres').item.json.price_variance_str, total_variance: $('Apply Exception Resolution in Postgres').item.json.total_variance_str, approved_by: $('Apply Exception Resolution in Postgres').item.json.resolved_by, approved_role: $('Validate Exception Resolution Payload').item.json.validation.role, resolution_action: $('Apply Exception Resolution in Postgres').item.json.resolution_action, currency: 'USD' }, null, 2) }}"
+        },
+        "credentials": {
+          "s3": {
+            "id": "cred_shared_minio_s3_01",
+            "name": "Shared MinIO S3"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 1000,
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "89667027-af2a-445f-88f5-542eb8ae9025",
+        "name": "Record Variance Payment Batch Key",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          1616,
+          608
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "UPDATE proj06_ap.vendor_invoices SET payment_batch_key = $2, updated_at = NOW() WHERE invoice_number = $1 RETURNING invoice_number, payment_batch_key",
+          "options": {
+            "queryReplacement": "={{ [$('Apply Exception Resolution in Postgres').item.json.invoice_number, 'payment-batches/approved_variance_' + ($('Apply Exception Resolution in Postgres').item.json.invoice_number || $('Apply Exception Resolution in Postgres').item.json.exception_id) + '.json'] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "08a6e80d-c1bc-42f7-aa69-4d43156c7c39",
+        "name": "Notify Approved Resolution",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          1840,
+          608
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p06' }}",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ event: 'ap_exception_resolved', project: 'proj06_ap', exception_id: $('Apply Exception Resolution in Postgres').item.json.exception_id, exception_code: $('Apply Exception Resolution in Postgres').item.json.exception_code, role: $('Validate Exception Resolution Payload').item.json.validation.role, action: $('Apply Exception Resolution in Postgres').item.json.resolution_action, actor: $('Apply Exception Resolution in Postgres').item.json.resolved_by, exception_status: $('Apply Exception Resolution in Postgres').item.json.exception_status, invoice_match_status: $('Apply Exception Resolution in Postgres').item.json.invoice_match_status, payment_status: $('Apply Exception Resolution in Postgres').item.json.payment_status, payment_batch_key: 'payment-batches/approved_variance_' + ($('Apply Exception Resolution in Postgres').item.json.invoice_number || $('Apply Exception Resolution in Postgres').item.json.exception_id) + '.json', timestamp: $now.toISO() }) }}",
+          "options": {
+            "timeout": 6000
+          }
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "d6cb5b23-426d-4ffc-a14e-ab62fa9f49e4",
+        "name": "Respond Approved Exception Resolution",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          2064,
+          608
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: true, exception_id: $('Apply Exception Resolution in Postgres').item.json.exception_id, exception_code: $('Apply Exception Resolution in Postgres').item.json.exception_code, exception_type: $('Apply Exception Resolution in Postgres').item.json.exception_type, owner_department: $('Apply Exception Resolution in Postgres').item.json.owner_department, role: $('Validate Exception Resolution Payload').item.json.validation.role, action: $('Apply Exception Resolution in Postgres').item.json.resolution_action, actor: $('Apply Exception Resolution in Postgres').item.json.resolved_by, exception_status: $('Apply Exception Resolution in Postgres').item.json.exception_status, invoice_number: $('Apply Exception Resolution in Postgres').item.json.invoice_number, base_po_number: $('Apply Exception Resolution in Postgres').item.json.base_po_number, invoice_match_status: $('Apply Exception Resolution in Postgres').item.json.invoice_match_status, ledger_match_status: $('Apply Exception Resolution in Postgres').item.json.ledger_match_status, payment_status: $('Apply Exception Resolution in Postgres').item.json.payment_status, payment_batch_key: 'payment-batches/approved_variance_' + ($('Apply Exception Resolution in Postgres').item.json.invoice_number || $('Apply Exception Resolution in Postgres').item.json.exception_id) + '.json', execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "c2348a80-b49b-4e70-a48d-fc5de4355220",
+        "name": "Notify Hold or Receipt Resolution",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          1504,
+          688
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p06' }}",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ event: 'ap_exception_resolved', project: 'proj06_ap', exception_id: $('Apply Exception Resolution in Postgres').item.json.exception_id, exception_code: $('Apply Exception Resolution in Postgres').item.json.exception_code, role: $('Validate Exception Resolution Payload').item.json.validation.role, action: $('Apply Exception Resolution in Postgres').item.json.resolution_action, actor: $('Apply Exception Resolution in Postgres').item.json.resolved_by, exception_status: $('Apply Exception Resolution in Postgres').item.json.exception_status, invoice_match_status: $('Apply Exception Resolution in Postgres').item.json.invoice_match_status, payment_status: $('Apply Exception Resolution in Postgres').item.json.payment_status, timestamp: $now.toISO() }) }}",
+          "options": {
+            "timeout": 6000
+          }
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "62f88677-ef6a-4e41-81e4-4c2258823163",
+        "name": "Respond Hold or Receipt Resolution",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1872,
+          688
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: true, exception_id: $('Apply Exception Resolution in Postgres').item.json.exception_id, exception_code: $('Apply Exception Resolution in Postgres').item.json.exception_code, exception_type: $('Apply Exception Resolution in Postgres').item.json.exception_type, owner_department: $('Apply Exception Resolution in Postgres').item.json.owner_department, role: $('Validate Exception Resolution Payload').item.json.validation.role, action: $('Apply Exception Resolution in Postgres').item.json.resolution_action, actor: $('Apply Exception Resolution in Postgres').item.json.resolved_by, exception_status: $('Apply Exception Resolution in Postgres').item.json.exception_status, invoice_number: $('Apply Exception Resolution in Postgres').item.json.invoice_number, base_po_number: $('Apply Exception Resolution in Postgres').item.json.base_po_number, invoice_match_status: $('Apply Exception Resolution in Postgres').item.json.invoice_match_status, ledger_match_status: $('Apply Exception Resolution in Postgres').item.json.ledger_match_status, payment_status: $('Apply Exception Resolution in Postgres').item.json.payment_status, payment_batch_key: null, execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "379a6399-d1ce-4bb4-9952-e174d3d24be5",
+        "name": "Respond Exception Not Found",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1120,
+          784
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, error: 'not_found', message: 'Match exception not found in proj06_ap.match_exceptions', exception_id: $('Validate Exception Resolution Payload').item.json.validation.exception_id, exception_code: $('Validate Exception Resolution Payload').item.json.validation.exception_code }) }}",
+          "options": {
+            "responseCode": 404
+          }
+        }
+      },
+      {
+        "id": "b6645568-c32a-409e-97e5-95ace95d644e",
+        "name": "Respond Resolution Validation Error",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          672,
+          976
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, error: 'validation_error', message: 'Invalid exception resolution payload', details: $('Validate Exception Resolution Payload').item.json.validation.details, request_schema: $('Validate Exception Resolution Payload').item.json.validation.requiredSchema }) }}",
+          "options": {
+            "responseCode": 400
+          }
+        }
+      },
+      {
+        "id": "90192ddc-4c06-48fa-84e1-ab4fc570d5b5",
+        "name": "Respond Resolution DB Error",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          896,
+          880
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, error: 'database_error', message: String($json.error || 'Failed to resolve AP match exception'), execution_id: String($execution.id) }) }}",
+          "options": {
+            "responseCode": 500
+          }
+        }
+      },
+      {
+        "id": "8cd8c7bd-3365-45a2-bdba-c07b1069c196",
+        "name": "Department Exception Resolution Form",
+        "type": "n8n-nodes-base.formTrigger",
+        "typeVersion": 2.6,
+        "position": [
+          0,
+          1200
+        ],
+        "parameters": {
+          "authentication": "none",
+          "formTitle": "AP 3-Way Match Exception Resolution",
+          "formDescription": "Submit Receiving, Procurement, or AP Controller decision for an open 3-way match exception.",
+          "responseMode": "onReceived",
+          "formFields": {
+            "values": [
+              {
+                "fieldLabel": "Exception Code",
+                "fieldName": "exception_code",
+                "fieldType": "text",
+                "placeholder": "EXC-PRICE_VARIANCE-PO12346-...",
+                "requiredField": true
+              },
+              {
+                "fieldLabel": "Department Role",
+                "fieldName": "role",
+                "fieldType": "dropdown",
+                "requiredField": true,
+                "fieldOptions": {
+                  "values": [
+                    {
+                      "option": "receiving"
+                    },
+                    {
+                      "option": "procurement"
+                    },
+                    {
+                      "option": "ap_controller"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldLabel": "Resolution Action",
+                "fieldName": "action",
+                "fieldType": "dropdown",
+                "requiredField": true,
+                "fieldOptions": {
+                  "values": [
+                    {
+                      "option": "approve_variance"
+                    },
+                    {
+                      "option": "hold_payment"
+                    },
+                    {
+                      "option": "confirm_receipt"
+                    },
+                    {
+                      "option": "update_po_price"
+                    }
+                  ]
+                }
+              },
+              {
+                "fieldLabel": "Actor Name",
+                "fieldName": "actor",
+                "fieldType": "text",
+                "placeholder": "e.g. jane.buyer",
+                "requiredField": true
+              },
+              {
+                "fieldLabel": "Resolution Notes",
+                "fieldName": "notes",
+                "fieldType": "textarea",
+                "placeholder": "Justification or PO amendment reference",
+                "requiredField": false
+              }
+            ]
+          },
+          "options": {
+            "path": "p06/exception-form",
+            "appendAttribution": false,
+            "buttonLabel": "Submit Resolution"
+          }
+        },
+        "webhookId": "5ef78fe2-16c2-43b7-bb73-3e9cb09e5729"
+      },
+      {
+        "id": "a72d9aeb-7f19-4a09-b4e7-612c16f62d03",
+        "name": "Apply Form Exception Resolution",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          224,
+          1200
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "UPDATE proj06_ap.match_exceptions SET status = CASE WHEN $3 IN ('approve_variance', 'update_po_price') THEN 'resolved_approved' WHEN $3 = 'confirm_receipt' THEN 'resolved_receipt_confirmed' ELSE 'resolved_hold' END, resolution_action = $3, resolved_by = $4, resolution_notes = $5, resolved_at = NOW(), metadata = metadata || jsonb_build_object('resolved_via', 'n8n_form', 'resolved_role', $2) WHERE exception_code = $1 RETURNING id, exception_code, status, resolution_action, resolved_by",
+          "options": {
+            "queryReplacement": "={{ [String($json.exception_code || '').trim(), String($json.role || 'ap_controller').trim().toLowerCase(), String($json.action || 'hold_payment').trim().toLowerCase(), String($json.actor || 'form-user').trim(), String($json.notes || '').trim()] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        }
+      },
+      {
+        "id": "b2747f3a-434c-4d72-aaef-3cbecfa10a42",
+        "name": "Notify Form Resolution",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          448,
+          1200
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p06' }}",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ event: 'ap_exception_form_resolved', project: 'proj06_ap', exception_id: $json.id || null, exception_code: $json.exception_code || '', status: $json.status || '', resolution_action: $json.resolution_action || '', resolved_by: $json.resolved_by || '', timestamp: $now.toISO() }) }}",
+          "options": {
+            "timeout": 6000
+          }
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "e8e1bf76-3e72-43c7-995e-09bf043e62a8",
+        "name": "Check 48h Exception SLA Breaches",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          1424
+        ],
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "hours",
+                "hoursInterval": 1
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "e7f91f42-73f7-4647-a42d-8791cdaed997",
+        "name": "Find and Mark Overdue SLA Exceptions",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          224,
+          1424
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "UPDATE proj06_ap.match_exceptions SET escalated_at = NOW(), status = 'pending_ap_approval' WHERE status = 'open' AND escalated_at IS NULL AND sla_deadline_at <= NOW() RETURNING id, exception_code, exception_type, owner_department, base_po_number, invoice_number, to_char(total_variance, 'FM999999990.00') AS total_variance_str, sla_deadline_at",
+          "options": {}
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        }
+      },
+      {
+        "id": "cf3e9917-2335-487e-8364-37685938ecbf",
+        "name": "Escalate Overdue Exception to AP Controller",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          448,
+          1424
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p06' }}",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ event: 'ap_sla_48h_escalation', project: 'proj06_ap', target_role: 'ap_controller', exception_id: $json.id, exception_code: $json.exception_code, exception_type: $json.exception_type, original_owner: $json.owner_department, base_po_number: $json.base_po_number, invoice_number: $json.invoice_number, total_variance: $json.total_variance_str, actions: ['approve_variance', 'hold_payment'], resolve_webhook: 'http://localhost:5678/webhook/p06/exception-resolve', timestamp: $now.toISO() }) }}",
+          "options": {
+            "timeout": 6000
+          }
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "5ccde756-ab97-4ef7-86c0-2040202e457a",
+        "name": "Capture Unhandled AP Workflow Error",
+        "type": "n8n-nodes-base.errorTrigger",
+        "typeVersion": 1,
+        "position": [
+          0,
+          1648
+        ],
+        "parameters": {}
+      },
+      {
+        "id": "983c4496-8f35-46b7-989c-d37ec5db8cad",
+        "name": "Insert Error Trigger Manual Review Exception",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          272,
+          1760
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "INSERT INTO proj06_ap.match_exceptions (exception_code, exception_type, owner_department, status, source_filename, error_details, metadata) VALUES ($1, 'UNPARSEABLE_PDF_REVIEW', 'ap_manual_review', 'open', $2, $3, $4::jsonb) RETURNING id, exception_code, exception_type, owner_department, status, created_at",
+          "options": {
+            "queryReplacement": "={{ ['EXC-ERR-' + String($('Capture Unhandled AP Workflow Error').item.json.execution?.id || $execution.id) + '-' + String($execution.id), String(($('Capture Unhandled AP Workflow Error').item.json.execution?.error?.message || '').match(/([A-Za-z0-9_.-]+\\.pdf)/i)?.[1] || 'unparseable_attachment.pdf'), String($('Capture Unhandled AP Workflow Error').item.json.execution?.error?.message || 'Unhandled AP workflow execution failure'), JSON.stringify({ failed_workflow_id: $('Capture Unhandled AP Workflow Error').item.json.workflow?.id || '', failed_workflow_name: $('Capture Unhandled AP Workflow Error').item.json.workflow?.name || '', failed_execution_id: String($('Capture Unhandled AP Workflow Error').item.json.execution?.id || ''), failed_node: $('Capture Unhandled AP Workflow Error').item.json.execution?.lastNodeExecuted || 'unknown', execution_url: $('Capture Unhandled AP Workflow Error').item.json.execution?.url || null })] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "9bfabfa1-a6d8-4be8-9a59-c1281102bebb",
+        "name": "Notify AP Manual Review Queue",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          496,
+          1760
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p06' }}",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ event: 'ap_error_trigger_manual_review', project: 'proj06_ap', exception_id: $('Insert Error Trigger Manual Review Exception').item.json.id || null, exception_code: $('Insert Error Trigger Manual Review Exception').item.json.exception_code || '', exception_type: 'UNPARSEABLE_PDF_REVIEW', owner_department: 'ap_manual_review', failed_workflow: $('Capture Unhandled AP Workflow Error').item.json.workflow?.name || '', failed_execution_id: String($('Capture Unhandled AP Workflow Error').item.json.execution?.id || ''), failed_node: $('Capture Unhandled AP Workflow Error').item.json.execution?.lastNodeExecuted || '', error_message: $('Capture Unhandled AP Workflow Error').item.json.execution?.error?.message || '', error_trigger_execution_id: String($execution.id), timestamp: $now.toISO() }) }}",
+          "options": {
+            "timeout": 6000
+          }
+        },
+        "onError": "continueRegularOutput"
+      }
+    ],
+    "connections": {
+      "When Called to Route Exception": {
+        "main": [
+          [
+            {
+              "node": "Determine Exception Owner and Code",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Determine Exception Owner and Code": {
+        "main": [
+          [
+            {
+              "node": "Insert Match Exception Record",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Insert Match Exception Record": {
+        "main": [
+          [
+            {
+              "node": "Is Missing PO Dispute",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Missing PO Dispute": {
+        "main": [
+          [
+            {
+              "node": "Build Dispute PDF HTML",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Notify Owning Department",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Dispute PDF HTML": {
+        "main": [
+          [
+            {
+              "node": "Render Dispute PDF via Gotenberg",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Render Dispute PDF via Gotenberg": {
+        "main": [
+          [
+            {
+              "node": "Name Dispute PDF Binary",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Name Dispute PDF Binary": {
+        "main": [
+          [
+            {
+              "node": "Archive Dispute PDF to MinIO",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Merge Dispute PDF Binary",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Archive Dispute PDF to MinIO": {
+        "main": [
+          [
+            {
+              "node": "Merge Dispute PDF Binary",
+              "type": "main",
+              "index": 1
+            }
+          ]
+        ]
+      },
+      "Merge Dispute PDF Binary": {
+        "main": [
+          [
+            {
+              "node": "Email Vendor AR Dispute PDF",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Notify Owning Department": {
+        "main": [
+          [
+            {
+              "node": "Return Routed Exception Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Email Vendor AR Dispute PDF": {
+        "main": [
+          [
+            {
+              "node": "Mark Dispute Sent in Postgres",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Mark Dispute Sent in Postgres": {
+        "main": [
+          [
+            {
+              "node": "Notify Sink Missing PO Dispute",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Notify Sink Missing PO Dispute": {
+        "main": [
+          [
+            {
+              "node": "Return Missing PO Exception Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Receive Exception Resolution Webhook": {
+        "main": [
+          [
+            {
+              "node": "Validate Exception Resolution Payload",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Validate Exception Resolution Payload": {
+        "main": [
+          [
+            {
+              "node": "Is Resolution Payload Valid",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Resolution Payload Valid": {
+        "main": [
+          [
+            {
+              "node": "Apply Exception Resolution in Postgres",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond Resolution Validation Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Apply Exception Resolution in Postgres": {
+        "main": [
+          [
+            {
+              "node": "Exception Found in Postgres",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond Resolution DB Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Exception Found in Postgres": {
+        "main": [
+          [
+            {
+              "node": "Is Approved for Payment Batch",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond Exception Not Found",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Approved for Payment Batch": {
+        "main": [
+          [
+            {
+              "node": "Export Variance-Approved Batch to MinIO",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Notify Hold or Receipt Resolution",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Export Variance-Approved Batch to MinIO": {
+        "main": [
+          [
+            {
+              "node": "Record Variance Payment Batch Key",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Record Variance Payment Batch Key": {
+        "main": [
+          [
+            {
+              "node": "Notify Approved Resolution",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Notify Approved Resolution": {
+        "main": [
+          [
+            {
+              "node": "Respond Approved Exception Resolution",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Notify Hold or Receipt Resolution": {
+        "main": [
+          [
+            {
+              "node": "Respond Hold or Receipt Resolution",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Department Exception Resolution Form": {
+        "main": [
+          [
+            {
+              "node": "Apply Form Exception Resolution",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Apply Form Exception Resolution": {
+        "main": [
+          [
+            {
+              "node": "Notify Form Resolution",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Check 48h Exception SLA Breaches": {
+        "main": [
+          [
+            {
+              "node": "Find and Mark Overdue SLA Exceptions",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Find and Mark Overdue SLA Exceptions": {
+        "main": [
+          [
+            {
+              "node": "Escalate Overdue Exception to AP Controller",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Capture Unhandled AP Workflow Error": {
+        "main": [
+          [
+            {
+              "node": "Insert Error Trigger Manual Review Exception",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Insert Error Trigger Manual Review Exception": {
+        "main": [
+          [
+            {
+              "node": "Notify AP Manual Review Queue",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "availableInMCP": true
+    },
+    "staticData": {
+      "node:Check 48h Exception SLA Breaches": {
+        "recurrenceRules": [
+          null
+        ],
+        "recurrenceRuleSignatures": [
+          null
+        ]
+      }
+    },
+    "meta": {
+      "aiBuilderAssisted": true,
+      "builderVariant": "mcp"
+    },
+    "nodeGroups": [
+      {
+        "id": "fa18eaf6-9358-425a-b9b3-86a813efcfda",
+        "name": "Classify and Log Exception",
+        "nodeIds": [
+          "487f47db-eab4-4559-90ba-99fe1a57a86c",
+          "abf5f6b5-8677-4c9d-8df0-32ef8663dd4c"
+        ],
+        "description": "Assigns owning department (Receiving, Procurement, Vendor AR, or AP Manual Review) and persists match_exceptions row."
+      },
+      {
+        "id": "a9643123-4c2e-4da3-8fae-a10529630926",
+        "name": "Generate Dispute PDF",
+        "nodeIds": [
+          "1a80b1f2-d023-45af-bafe-50e0b3eac2d4",
+          "0b074b2e-5c2c-43ec-8244-bf6c60b1323a"
+        ],
+        "description": "Builds formal Missing PO Discrepancy Dispute HTML and converts it to PDF via self-hosted Gotenberg."
+      },
+      {
+        "id": "12075ca2-2dbb-4615-8bc4-f8ef9686de01",
+        "name": "Dispatch Vendor Dispute PDF",
+        "nodeIds": [
+          "19c89d3c-5e1a-432d-8375-de57e90391ea",
+          "ed4f55e7-da17-4572-a8c7-def61c8857fa",
+          "9d338b46-8363-437e-aef1-ff3058a7d5fe",
+          "06c7f699-b027-40b5-87be-c8d483f4eae7"
+        ],
+        "description": "Emails Gotenberg Dispute PDF to Vendor AR via Mailpit SMTP, marks dispute sent in Postgres, and alerts sink."
+      },
+      {
+        "id": "601a3ddd-d3da-4cda-86ab-16fcbdd1481c",
+        "name": "Notify Department Owner",
+        "nodeIds": [
+          "7bc9ed3f-0bc4-4ba6-9089-cfff234bd022",
+          "146eeab3-95e7-409b-9bef-5048bd4831eb"
+        ],
+        "description": "Routes Receiving, Procurement, and Manual Review alerts with SLA deadline and resolution links."
+      },
+      {
+        "id": "7c07849b-0c48-4b09-9734-5fed7775b8cf",
+        "name": "Export Approved Variance Batch",
+        "nodeIds": [
+          "9ebaf6ac-b7df-44aa-8d63-f87fd92a22e0",
+          "89667027-af2a-445f-88f5-542eb8ae9025",
+          "08a6e80d-c1bc-42f7-aa69-4d43156c7c39",
+          "d6cb5b23-426d-4ffc-a14e-ab62fa9f49e4"
+        ],
+        "description": "Archives variance-approved payment batch JSON to MinIO ap-docs and responds HTTP 200."
+      },
+      {
+        "id": "d7758400-58bc-4427-872e-3713eb2df70e",
+        "name": "Error Trigger Manual Review",
+        "nodeIds": [
+          "983c4496-8f35-46b7-989c-d37ec5db8cad",
+          "9bfabfa1-a6d8-4be8-9a59-c1281102bebb"
+        ],
+        "description": "Captures unhandled workflow failures and corrupted IMAP PDFs into proj06_ap.match_exceptions for manual AP review."
+      }
+    ],
+    "pinData": null,
+    "versionId": "cea7c258-7f1d-4dbc-b691-1506ef1dc8a3",
+    "activeVersionId": "cea7c258-7f1d-4dbc-b691-1506ef1dc8a3",
+    "versionCounter": 1,
+    "triggerCount": 3,
+    "sourceWorkflowId": null,
+    "tags": [
+      {
+        "updatedAt": "2026-11-26T04:00:15.445Z",
+        "createdAt": "2026-11-26T04:00:15.445Z",
+        "id": "xPDPA8oc8k6z2tyT",
+        "name": "subworkflow"
+      },
+      {
+        "updatedAt": "2026-11-26T04:00:15.455Z",
+        "createdAt": "2026-11-26T04:00:15.455Z",
+        "id": "ngGNfpKnGbC2stWo",
+        "name": "error-handler"
+      },
+      {
+        "updatedAt": "2026-11-26T08:19:21.047Z",
+        "createdAt": "2026-11-26T08:19:21.047Z",
+        "id": "kaiMx7xa6Vpu6mfG",
+        "name": "proj06"
+      },
+      {
+        "updatedAt": "2026-11-26T08:19:21.059Z",
+        "createdAt": "2026-11-26T08:19:21.059Z",
+        "id": "YiSHvwXlcJMWoJVU",
+        "name": "ap-matching"
+      }
+    ],
+    "shared": [
+      {
+        "updatedAt": "2026-11-26T08:16:50.291Z",
+        "createdAt": "2026-11-26T08:16:50.291Z",
+        "role": "workflow:owner",
+        "workflowId": "KG2YXlPDdU2ZpwsJ",
+        "projectId": "xijPJHRZH6z7wTq3",
+        "project": {
+          "updatedAt": "2026-11-26T02:47:41.107Z",
+          "createdAt": "2026-11-26T02:19:55.645Z",
+          "id": "xijPJHRZH6z7wTq3",
+          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": "Initial version",
+      "description": "Created with 39 nodes: When Called to Route Exception, Determine Exception Owner and Code, Insert Match Exception Record, Is Missing PO Dispute, Build Dispute PDF HTML and 34 more"
+    }
+  }
+]

@@ -1,0 +1,43 @@
+# Secrets & local environment overrides
+.env
+.env.*
+!.env.example
+.shared.env
+*.env.local
+
+# Keys, certificates & signatures
+*.key
+*.pem
+*.sig
+*.p12
+*.crt
+
+# Database dumps & local volumes
+*.dump
+*.sql.bak
+pgdata/
+minio-data/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+
+# Node / SDK scratch artifacts
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Transient test outputs (keep tests/fixtures/ and tests/TEST_REPORT.md)
+tests/*.tmp
+tests/*.log
+tests/last_run_*.json
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
